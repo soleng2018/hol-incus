@@ -1,0 +1,56 @@
+OPNsense 26.7 (opnsense/core 5d90976): add 'Packet loss (%)' to Firewall > Shaper > Pipes
+Apply: patch -p1 -d /usr/local/opnsense < shaper-packet-loss.patch
+
+diff -ru a/mvc/app/controllers/OPNsense/TrafficShaper/forms/dialogPipe.xml b/mvc/app/controllers/OPNsense/TrafficShaper/forms/dialogPipe.xml
+--- a/mvc/app/controllers/OPNsense/TrafficShaper/forms/dialogPipe.xml	2026-12-28 00:07:34.927259496 -0800
++++ b/mvc/app/controllers/OPNsense/TrafficShaper/forms/dialogPipe.xml	2026-12-28 00:07:34.962250331 -0800
+@@ -147,13 +147,15 @@
+     </field>
+     <field>
+         <id>pipe.delay</id>
+-        <label>Delay</label>
++        <label>Delay (ms)</label>
+         <type>text</type>
+-        <advanced>true</advanced>
+-        <help>Add delay in ms to this pipe.</help>
+-        <grid_view>
+-            <visible>false</visible>
+-        </grid_view>
++        <help>Add delay in ms to this pipe. Leave empty for no delay.</help>
++    </field>
++    <field>
++        <id>pipe.plr</id>
++        <label>Packet loss (%)</label>
++        <type>text</type>
++        <help>Randomly drop this percentage of packets, for example 2 or 0.5. Leave empty for no loss.</help>
+     </field>
+     <field>
+         <id>pipe.description</id>
+diff -ru a/mvc/app/models/OPNsense/TrafficShaper/TrafficShaper.xml b/mvc/app/models/OPNsense/TrafficShaper/TrafficShaper.xml
+--- a/mvc/app/models/OPNsense/TrafficShaper/TrafficShaper.xml	2026-12-28 00:07:34.920097022 -0800
++++ b/mvc/app/models/OPNsense/TrafficShaper/TrafficShaper.xml	2026-12-28 00:07:34.962059063 -0800
+@@ -117,6 +117,11 @@
+                     <MaximumValue>3000</MaximumValue>
+                     <ValidationMessage>Please choose a value between 1 and 3000.</ValidationMessage>
+                 </delay>
++                <plr type="NumericField">
++                    <MinimumValue>0</MinimumValue>
++                    <MaximumValue>100</MaximumValue>
++                    <ValidationMessage>Packet loss must be a percentage between 0 and 100.</ValidationMessage>
++                </plr>
+                 <description type="DescriptionField">
+                     <Required>Y</Required>
+                 </description>
+diff -ru a/service/templates/OPNsense/Shaper/dnctl.conf b/service/templates/OPNsense/Shaper/dnctl.conf
+--- a/service/templates/OPNsense/Shaper/dnctl.conf	2026-12-28 00:07:34.934467322 -0800
++++ b/service/templates/OPNsense/Shaper/dnctl.conf	2026-12-28 00:07:34.962322659 -0800
+@@ -9,7 +9,8 @@
+  %}{% if pipe.buckets %} buckets {{ pipe.buckets }}{% endif
+  %}{% if pipe.mask in ['src-ip', 'dst-ip'] %} mask {{ pipe.mask }} /32 {% endif
+  %}{% if pipe.mask in ['src-ip6', 'dst-ip6'] %} mask {{ pipe.mask }} /128 {% endif %}{%
+- if pipe.delay|default('') != '' %} delay {{pipe.delay}} {% endif %} type {%
++ if pipe.delay|default('') != '' %} delay {{pipe.delay}} {% endif %}{%
++ if pipe.plr|default('') != '' and pipe.plr|float > 0 %} plr {{ '%.6f'|format(pipe.plr|float / 100) }} {% endif %} type {%
+  if pipe.scheduler|default('') != '' %} {{pipe.scheduler}} {% else %} wf2q+ {% endif %}{%
+  if pipe.codel_enable|default('0') == '1' and pipe.scheduler != 'fq_codel' %} codel {% endif %}{%
+  if pipe.codel_enable|default('0') == '1' or pipe.scheduler == 'fq_codel' %}{%

@@ -1,0 +1,13 @@
+# REFERENCE ONLY - do not install on OPNsense.
+# FreeRADIUS already ships these attributes in share/freeradius/dictionary.nile as
+# Nile-Redirect-URL, Nile-Netseg and Nile-AVPair (same vendor ID and numbers, so the
+# bytes on the wire are identical). Use the name "Nile-Netseg" in OPNsense.
+VENDOR  Nile    58313
+
+BEGIN-VENDOR    Nile
+
+ATTRIBUTE       redirect-url    1       string
+ATTRIBUTE       netseg          2       string
+ATTRIBUTE       nile-avpair     3       string
+
+END-VENDOR      Nile

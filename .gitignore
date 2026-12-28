@@ -1,0 +1,13 @@
+lab-config.yaml
+certs/
+isos/
+windows-assets/
+*.tfstate*
+.terraform/
+validation/RESULTS.md
+.venv/
+__pycache__/
+
+# Original spec bundle, already unpacked here
+incusos-remote-lab-specs-v3.zip
+.claude/settings.local.json
