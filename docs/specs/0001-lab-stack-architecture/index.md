@@ -1,7 +1,7 @@
 # 0001. Lab stack and architecture
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: Accepted
 
 ## Summary
 
@@ -17,7 +17,7 @@ Covers REQ-01, REQ-02 and REQ-09 in `docs/01-requirements.md`.
 **Acceptance criteria**:
 - **AC-1**: `./labctl --help` lists `apply`, `reset`, `status`, `validate` and `usb list`. Each exits with "not built yet" and a non zero code until its feature lands.
 - **AC-2**: Lint, unit tests and `tofu validate` pass on the empty project.
-- **AC-3**: `labctl` runs on a clean Ubuntu 24.04 with only the packages in `bootstrap/mgmt-cloud-init.yaml`.
+- **AC-3**: `labctl` runs on a clean Ubuntu 26.04 with only the packages in `bootstrap/mgmt-cloud-init.yaml`.
 - **AC-4**: No secret, state file or image can be committed.
 
 ## Decision
@@ -35,7 +35,7 @@ See [rationale.md](rationale.md).
 | Layer | Choice | Reason |
 |---|---|---|
 | Host | IncusOS | Given. No shell, so everything goes through the API |
-| Language | Python 3.12, the Ubuntu 24.04 system version | Already on `mgmt`, no virtual environment to maintain there |
+| Language | Python 3.14, the Ubuntu 26.04 system version | Already on `mgmt`, no virtual environment to maintain there |
 | Python packages | `yaml`, `requests`, `jsonschema`, from Ubuntu | Installed by the bootstrap. No others at run time |
 | Infrastructure | OpenTofu with the `lxc/incus` provider | Plans show what will change before it does |
 | Firewall | OPNsense 26.7 through its API | Students use its web page |
@@ -43,7 +43,7 @@ See [rationale.md](rationale.md).
 | Background work | systemd services and timers on `mgmt` | Built in, restarts by itself |
 | Access | Cloudflare Tunnel and Access, with Authentik | Already in use |
 | State | Files on `mgmt`, live APIs for everything else | No database to run |
-| Development tools | pytest and ruff, in `.venv` on the Claude Code machine only | Never needed on `mgmt` |
+| Development tools | pytest and ruff, installed by `uv` on the Claude Code machine only | Never needed on `mgmt`. `uv.lock` pins them, and pins the Python packages to the versions Ubuntu 26.04 ships |
 
 **Where code runs**: Claude Code edits this repository on your machine. `bootstrap/push.sh` (spec 0003) copies it to `/opt/lab` on `mgmt`, and `labctl` always runs there.
 
@@ -62,9 +62,9 @@ See [rationale.md](rationale.md).
 
 ## Build plan
 
-1. [ ] Create the layout, `pyproject.toml` and the `labctl` command skeleton, satisfies **AC-1**, **AC-3**
-2. [ ] Add ruff, pytest with the `lab` marker, and an empty valid `tofu/` module, satisfies **AC-2**
-3. [ ] Check `.gitignore` against every generated and secret file, satisfies **AC-4**
+1. [x] Create the layout, `pyproject.toml` and the `labctl` command skeleton, satisfies **AC-1**, **AC-3**
+2. [x] Add ruff, pytest with the `lab` marker, and an empty valid `tofu/` module, satisfies **AC-2**
+3. [x] Check `.gitignore` against every generated and secret file, satisfies **AC-4**
 
 ## Consequences
 

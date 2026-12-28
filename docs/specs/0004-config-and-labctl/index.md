@@ -63,6 +63,7 @@ See [rationale.md](rationale.md).
    - VLANs and MACs unique across all pods. `mgmt_host_octet` unique **within the template**, `2..254` (1 is OPNsense).
    - Every client has exactly one `usb_macs` entry in every pod, and there are no extra entries.
    - `mgmt-net` does not overlap uplinks, DHCP subnets or service IPs. Service IPs are outside the uplink subnets.
+   - `trunk_mac` is set, is not in any `usb_macs`, and is not the MAC of the NIC that holds the management IP.
    - RADIUS users need `netseg` **or** `expect: no_segment`. This catches typos but allows deliberate failure users.
    - `testbed_domain` is unique. `nile_infra_subnets` does not overlap a DHCP subnet.
    - Referenced files exist. No `REPLACE` or `CHANGE_ME` values remain. `os: macos` is rejected as "not supported in v1".

@@ -6,7 +6,7 @@ Migrate a multi-pod networking hands-on lab (Nile NSB switches, RF-chamber APs, 
 ## 2. Hard Requirements
 | ID | Requirement |
 | :--- | :--- |
-| **REQ-01** | IncusOS host with Secure Boot, TPM 2.0, ZFS and a trunk NIC. |
+| **REQ-01** | IncusOS host with Secure Boot, TPM 2.0, ZFS, a management NIC and a separate trunk NIC (both built in on a production server; a USB Ethernet adapter works as the trunk on a small one). |
 | **REQ-02** | Every service runs in a VM, in `N` isolated Incus projects. |
 | **REQ-03** | All pods use identical internal addresses: uplinks, DHCP service IP `172.16.253.2`, RADIUS service IP `172.16.254.2`, client subnets `192.168.18-20.0/24`. |
 | **REQ-04** | One OPNsense VM per pod: 1, 2 or 4 ECMP OSPF uplinks to **one or two** Nile switches, relayed DHCP, RADIUS with Nile segment assignment. |

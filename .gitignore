@@ -11,3 +11,12 @@ __pycache__/
 # Original spec bundle, already unpacked here
 incusos-remote-lab-specs-v3.zip
 .claude/settings.local.json
+
+# Real configs hold secrets. Only the .example files are tracked
+lab-config*.yaml
+*.tfplan
+*.tfvars
+*.iso
+*.img
+*.qcow2
+*.wim

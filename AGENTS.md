@@ -6,7 +6,7 @@ Builds a multi pod Nile networking lab on **IncusOS**, driven by one command, `.
 
 ## Stack
 
-- **Language / Runtime**: Python 3.12 (Ubuntu 24.04 system packages only)
+- **Language / Runtime**: Python 3.14 (on `mgmt`: Ubuntu 26.04 system packages only)
 - **Infrastructure**: OpenTofu with the `lxc/incus` provider
 - **Runs on**: the `mgmt` VM, from `/opt/lab`. Never on the IncusOS host
 - Full decision: [docs/specs/0001-lab-stack-architecture/index.md](docs/specs/0001-lab-stack-architecture/index.md)
@@ -18,12 +18,14 @@ Tracer Bullet (get one pod working through every layer first, then widen to all 
 ## Commands
 
 ```bash
-python3 -m venv --system-site-packages .venv && .venv/bin/pip install pytest ruff pyyaml requests jsonschema
-.venv/bin/ruff check .
-.venv/bin/pytest                    # unit tests, no server needed
-.venv/bin/pytest -m lab             # needs the real server. Ask first
+uv sync                             # development tools, pinned in uv.lock. Not used on mgmt
+uv run ruff check .
+uv run pytest                       # unit tests, no server needed
+uv run pytest -m lab                # needs the real server. Ask first
 tofu -chdir=tofu validate
 cd validation && ./00-detect.sh     # needs LAB_REMOTE
+bootstrap/host-setup.sh --dry-run   # prepares the server and mgmt. Needs LAB_REMOTE. A real run asks first
+bootstrap/push.sh                   # copies the code to mgmt:/opt/lab. Run after every change
 ```
 
 ## Git
@@ -82,6 +84,7 @@ cd validation && ./00-detect.sh     # needs LAB_REMOTE
 | Management NIC has no gateway | Keeps lab traffic on the dongles (REQ-11) |
 | Wired clients are not on the trunk | 802.1X cannot cross a switch (`docs/02`, section 2) |
 | Shaper rules are repeated per uplink | A rule on the group never matches (spec 0007) |
+| The trunk adapter is not in `usb_macs` | It carries every pod's uplinks and must never go to a VM (spec 0008) |
 | USB devices live on profiles | Instance devices are reverted by resets (spec 0008) |
 | Kea uses UDP sockets | Raw sockets lose relayed requests to the loopback (spec 0007) |
 | RADIUS attribute is `Nile-Netseg` | Name in FreeRADIUS's built-in dictionary (spec 0007) |

@@ -44,11 +44,21 @@ Examples:
 ./20-usb-identity.sh                                    # list
 ./20-usb-identity.sh 1:7 --yes                          # USB Ethernet, temporary Linux VM
 ./20-usb-identity.sh 1:8 my-windows-vm --yes            # Wi-Fi, existing Windows VM with the driver
-./30-trunk-vlan.sh enp1s0 101 172.16.250.1/30 172.16.250.2
+./30-trunk-vlan.sh trunk 101 172.16.250.1/30 172.16.250.2
 EAP_USER=employee EAP_PASSWORD=nilesecure ./50-wired-dot1x.sh 1:7 incusbr0 --yes
 ```
 
-**Before V30:** add the VLAN to the trunk NIC's `vlan_tags` with `incus admin os system network edit labserver:`. Keep the existing roles, add `instances`, and set `confirmation_timeout: 5m`. Confirm with `incus admin os system network confirm labserver:` if the server is still reachable; otherwise it rolls back by itself.
+**Before V30:** set up the trunk adapter with `incus admin os system network edit labserver:`. Under `config`, add `confirmation_timeout: 5m`, add `roles: [management, cluster]` to the management interface that is already there, and add this to the `interfaces` list:
+```yaml
+    - name: trunk
+      hwaddr: "<trunk_mac>"
+      roles: [instances]
+      required_for_online: "no"
+      vlan_tags: [101]
+```
+Leave the management interface's addresses and routes alone. Confirm with `incus admin os system network confirm labserver:` if the server is still reachable; otherwise it rolls back by itself. `V30` needs only something that answers on that VLAN, so an address on the distribution switch works before any Nile switch is connected.
+
+**Never attach the trunk adapter to a VM.** Check its MAC in the `V20` listing before running `V20` or `V50`: it can be the same model as a client dongle.
 
 ## V60: OPNsense without lab hardware
 Build one OPNsense VM by spec 0005, then imitate the Nile side with containers. All names start with `labval-`.
@@ -76,7 +86,7 @@ Build one OPNsense VM by spec 0005, then imitate the Nile side with containers. 
 | V10 | Pods are not isolated | Update Incus. If still failing, one management bridge per pod, with `mgmt` attached to each |
 | V20, no MAC in guest | Watchdog cannot identify this dongle | Add the driver to `files_dir/drivers`, or use another model |
 | V20, no hot-plug | Watchdog must reboot the VM | Allow one reboot per re-bind in spec 0008 |
-| V30 | Uplinks cannot use the trunk | Check `vlan_tags` and the switch trunk. Otherwise pass a dedicated NIC to each OPNsense VM |
+| V30 | Uplinks cannot use the trunk | Check `vlan_tags` and the switch trunk. Check that the `trunk` MAC is right. Otherwise pass a dedicated NIC to each OPNsense VM |
 | V50 | Wired 802.1X unproven | Test the same cable and port with a laptop. If the laptop works, try another dongle chipset or PCI passthrough |
 | V60.2 | DHCP depends on one uplink | Point the Nile Portal at one uplink address and accept that DHCP stops if that link fails, or enter several addresses if the portal allows it |
 | V60.4 | No loss control in the UI | Rebuild the patch for the installed OPNsense release |

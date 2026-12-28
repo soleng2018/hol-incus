@@ -3,7 +3,7 @@
 Specifications, golden-image assets and validation scripts for a multi-pod Nile networking lab on **IncusOS**, built with **OpenTofu + Python** and driven by `./labctl`.
 
 ## Start here
-You need Node.js (for the skills), OpenTofu, Python 3.12 with `venv`, and access from this machine to IncusOS (`docs/05-validation.md`, "Setup").
+You need Node.js (for the skills), OpenTofu, `uv` (it installs Python 3.14 for you), and access from this machine to IncusOS (`docs/05-validation.md`, "Setup").
 
 1. In this folder:
    ```bash
@@ -50,4 +50,6 @@ You can skip `/scope`, `/architect` and `/audit`: their output is already here. 
 | `golden/opnsense/shaper-packet-loss.patch` | Adds Packet loss (%) to the OPNsense UI |
 | `golden/windows/*.ps1` | Keeps lab traffic off the management NIC, and checks it |
 | `golden/radius/` | Nile dictionary, for reference |
-| `bootstrap/mgmt-cloud-init.yaml` | Builds the `mgmt` VM |
+| `bootstrap/host-setup.sh` | Prepares the server and creates the `mgmt` VM |
+| `bootstrap/push.sh` | Copies the code and `lab-config.yaml` to `mgmt` |
+| `bootstrap/mgmt-cloud-init.yaml` | Sets up the inside of the `mgmt` VM |

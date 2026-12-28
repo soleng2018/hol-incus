@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Entry point for the lab. All logic lives in the `lab` package."""
+
+import sys
+
+from lab.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

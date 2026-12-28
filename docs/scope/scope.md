@@ -11,9 +11,9 @@ _These are recommendations to keep the build orderly. Two things are not optiona
 
 | # | Feature | Phase | Status |
 |---|---------|-------|--------|
-| 1 | Stack and architecture | Foundation | in-progress |
+| 1 | Stack and architecture | Foundation | done |
 | 2 | Validation gate | Foundation | in-progress |
-| 3 | Host and mgmt VM bootstrap | Foundation | in-progress |
+| 3 | Host and mgmt VM bootstrap | Foundation | done |
 | 4 | Config file and labctl | Foundation | in-progress |
 | 5 | Golden image factory | Slice 1 | in-progress |
 | 6 | Pod infrastructure | Slice 1 | in-progress |
@@ -25,39 +25,39 @@ _These are recommendations to keep the build orderly. Two things are not optiona
 
 ## Foundations
 
-### 1. Stack and architecture · in-progress
+### 1. Stack and architecture · done
 Fix the tools and create an empty project that runs.
 **Done when:** `./labctl --help` works, and lint, tests and `tofu validate` pass.
 - [x] Decide the stack (spec): `/architect stack and architecture`
-- [ ] Build it: `/develop stack and architecture`
-   - [ ] Layout and command skeleton (AC-1, AC-3)
-   - [ ] Lint, tests, empty OpenTofu module, ignore rules (AC-2, AC-4)
-- [ ] Verify it: `/check verify stack and architecture`
-Spec [0001](../specs/0001-lab-stack-architecture/index.md) · code (filled by /develop)
+- [x] Build it: `/develop stack and architecture`
+   - [x] Layout and command skeleton (AC-1, AC-3)
+   - [x] Lint, tests, empty OpenTofu module, ignore rules (AC-2, AC-4)
+- [x] Verify it: `/check verify stack and architecture`
+Spec [0001](../specs/0001-lab-stack-architecture/index.md) · code in `labctl`, `lab/`, `tofu/`, `tests/`
 
 ### 2. Validation gate · in-progress
 Before any lab feature is built, a set of small scripts checks the ideas this lab depends on against your real IncusOS server.
 **Done when:** every check passes, or you have approved a fallback, and you have a plain summary of the results.
 - [x] Design it (spec): `/architect validation gate`
 - [ ] Build it: `/develop validation gate`
-   - [ ] Checks that need no hardware (AC-1..3)
+   - [x] Checks that need no hardware (AC-1..3)
    - [ ] Trunk and dongle checks, each after your yes (AC-4..6)
    - [ ] OPNsense checks, after feature 5 (AC-7)
    - [ ] Summary of results (AC-8)
 - [ ] Verify it: `/check verify validation gate`
 Spec [0002](../specs/0002-validation-gate/index.md) · code in `validation/`
 
-### 3. Host and mgmt VM bootstrap · in-progress
+### 3. Host and mgmt VM bootstrap · done
 This prepares the IncusOS server and creates one management VM called mgmt.
 **Done when:** `mgmt` controls the server and returns by itself after a host reboot.
 - [x] Design it (spec): `/architect host and mgmt vm bootstrap`
-- [ ] Build it: `/develop host and mgmt vm bootstrap`
-   - [ ] Host storage and trunk NIC (AC-1)
-   - [ ] Management network, `mgmt` VM and trust (AC-2..4)
-   - [ ] Reboot proof (AC-5)
-- [ ] Verify it: `/check verify host and mgmt vm bootstrap`
-- [ ] Test it: `/test host and mgmt vm bootstrap`
-Spec [0003](../specs/0003-host-and-mgmt-bootstrap/index.md) · code (filled by /develop)
+- [x] Build it: `/develop host and mgmt vm bootstrap`
+   - [x] Host storage and trunk adapter (AC-1, 6)
+   - [x] Management network, `mgmt` VM and trust (AC-2..4)
+   - [x] Reboot proof (AC-5)
+- [x] Verify it: `/check verify host and mgmt vm bootstrap`
+- [ ] Test it: `/test host and mgmt vm bootstrap` (skipped: shell scripts only, checked on the real server)
+Spec [0003](../specs/0003-host-and-mgmt-bootstrap/index.md) · code `bootstrap/`
 
 ### 4. Config file and labctl · in-progress
 One file describes the whole lab, and one command called labctl applies it.
@@ -121,7 +121,7 @@ Each client VM owns one Wi-Fi or Ethernet dongle.
 - [x] Design it (spec): `/architect usb dongle watchdog`
 - [ ] Build it: `/develop usb dongle watchdog`
    - [ ] Detect and report only (AC-4)
-   - [ ] Rebind (AC-1, 2, 6)
+   - [ ] Rebind, never the trunk (AC-1, 2, 6, 7)
    - [ ] Host reboot and locks (AC-3, 5)
 - [ ] Verify it: `/check verify usb dongle watchdog`
 - [ ] Test it: `/test usb dongle watchdog`

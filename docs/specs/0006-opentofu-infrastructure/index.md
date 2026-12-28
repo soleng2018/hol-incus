@@ -90,4 +90,4 @@ See [rationale.md](rationale.md).
 - Isolation does not depend on anything a student controls.
 
 **Negative / tradeoffs**:
-- Each uplink VLAN must also be listed on the host's trunk NIC (spec 0003).
+- Each uplink VLAN must also be listed on the host's trunk adapter (spec 0003).

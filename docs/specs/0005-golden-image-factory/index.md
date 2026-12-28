@@ -93,7 +93,7 @@ RDP needs no gateway because `mgmt` is on the same subnet. With the dongle down,
 6. Never update OPNsense in place. An update removes the patch. Change `release` and rebuild.
 
 ### Linux (`linux-golden`)
-Copy `images:ubuntu/24.04/cloud`.
+Copy `images:ubuntu/26.04/cloud`.
 
 ### Caching
 Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_dir`, credentials, unattend files, scripts, patch, OPNsense release and distrobuilder commit. OpenTofu references the exact alias, so a new image never replaces running VMs unless `--full-rebuild --confirm` is given.

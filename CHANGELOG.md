@@ -63,6 +63,16 @@ The new format asks where every value comes from. That exposed gaps, now filled:
 | Which USB devices the watchdog may touch | New setting `usb_ids` (0008) |
 | MAC addresses of the firewall NICs | Derived from the pod ID (0006) |
 
+## After the first build session
+| Topic | Now |
+| :--- | :--- |
+| Ubuntu | 26.04 with Python 3.14, for `mgmt` and the Linux image (was 24.04 and 3.12) |
+| Cloudflare packages | From the `any` suite, because Cloudflare has none for 26.04 |
+| Development tools | `uv` instead of `venv` and `pip` |
+| Trunk | Its own port, built in or USB, named `trunk` and found by the new setting `trunk_mac`. Management keeps a separate port (0003, 0004) |
+| `mgmt` tools | OpenTofu is pinned. `distrobuilder` is built with the flags from its own Makefile, and needs `gcc` (0003) |
+| Watchdog | Never attaches the trunk adapter, even when it is the same model as a client dongle (0008) |
+
 ## After your answers on the reset
 | Topic | Now |
 | :--- | :--- |

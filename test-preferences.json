@@ -5,5 +5,5 @@
   "e2eTool": null,
   "testDir": "tests",
   "filePattern": "test_*.py",
-  "packageManager": "pip"
+  "packageManager": "uv"
 }

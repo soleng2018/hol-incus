@@ -1,7 +1,7 @@
 # 0002. Validation gate on the real server
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -65,7 +65,7 @@ See [rationale.md](rationale.md).
 3. Run the scripts as they are. They create only `labval-*` resources and a `labval` project, and remove them on exit.
 4. `V20`, `V30` and `V50` touch hardware. Show the exact command and get a yes first.
 5. A FAIL blocks the features listed for that test. Report it with the output and the fallback from the table. Do not work around it silently, and do not edit a test to make it pass.
-6. Before `V30`, the VLAN must be in the trunk NIC's `vlan_tags` (spec 0003, step 2). That changes host networking, so show the change, get a yes, and use `confirmation_timeout: 5m`.
+6. Before `V30`, the trunk adapter must be set up with the VLAN in its `vlan_tags` (spec 0003, step 2). That changes host networking, so show the change, get a yes, and use `confirmation_timeout: 5m`.
 7. The scripts write `validation/RESULTS.md`. Summarise it for the user when you finish.
 
 ### What each result unlocks
@@ -78,9 +78,9 @@ See [rationale.md](rationale.md).
 
 ## Build plan
 
-1. [ ] Confirm access and run `V00`, satisfies **AC-1**
-2. [ ] Run `V10` and `V40`, then the `V20` listing. No hardware is touched, satisfies **AC-2**, **AC-3**
-3. [ ] Ask, then add the test VLAN to the trunk and run `V30`, satisfies **AC-4**
+1. [x] Confirm access and run `V00`, satisfies **AC-1**
+2. [x] Run `V10` and `V40`, then the `V20` listing. No hardware is touched, satisfies **AC-2**, **AC-3**
+3. [x] Ask, then add the test VLAN to the trunk and run `V30`, satisfies **AC-4**
 4. [ ] Ask, then run `V20` for each dongle model and `V50` for one Ethernet dongle, satisfies **AC-5**, **AC-6**
 5. [ ] Run `V60` once the OPNsense golden image exists (spec 0005), satisfies **AC-7**
 6. [ ] Summarise the results, satisfies **AC-8**

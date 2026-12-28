@@ -2,7 +2,8 @@
 
 incus:
   endpoint: "https://192.168.1.10:8443"
-  trunk_nic: "enp1s0"                     # Carries host management (untagged) and the firewall uplink VLANs
+  trunk_nic: "trunk"                      # Our name for the port that carries the firewall uplink VLANs. Never the management port
+  trunk_mac: "REPLACE"                    # MAC of that port, built in or USB, from `incus admin os system network show`. Never listed under usb_macs
   storage_pool: "local"
   mgmt_network:
     name: "mgmt-net"
@@ -10,6 +11,8 @@ incus:
     mgmt_vm_ip: "10.250.0.2"              # Must not overlap any Nile segment or lab subnet
 
 mgmt_vm:
+  cpu: 2
+  memory: "4GiB"
   disk: "60GiB"                           # Thin-provisioned. See spec 0003 for the breakdown
 
 cloudflare:
@@ -45,7 +48,7 @@ images:
     student_password: "CHANGE_ME_STUDENT_PASS"
   linux:
     name: "linux-golden"
-    source_image: "images:ubuntu/24.04/cloud"
+    source_image: "images:ubuntu/26.04/cloud"
 
 reset_hook:                               # Spec 0011: the reservations app calls this when a lab ends
   hostname: "lab-hook.example.com"

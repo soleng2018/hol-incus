@@ -7,10 +7,10 @@
 
 ## Commands
 
-- [ ] `./00-detect.sh` → every check passes, server is IncusOS → AC-1
-- [ ] `./10-isolation.sh` → `V10: passed` → AC-2
-- [ ] `./40-usb-profile-restore.sh` → `V40: passed` → AC-3
-- [ ] `./30-trunk-vlan.sh <nic> <vlan> <ip/30> <switch ip>` → `V30: passed` → AC-4
+- [x] `./00-detect.sh` → every check passes, server is IncusOS → AC-1
+- [x] `./10-isolation.sh` → `V10: passed` → AC-2
+- [x] `./40-usb-profile-restore.sh` → `V40: passed` → AC-3
+- [x] `./30-trunk-vlan.sh <nic> <vlan> <ip/30> <switch ip>` → `V30: passed` → AC-4
 - [ ] `./20-usb-identity.sh <bus:dev> [vm] --yes`, once per dongle model → the MAC matches the label or `lab-config.yaml` → AC-5
 - [ ] `./50-wired-dot1x.sh <bus:dev> <network> --yes` → `V50: passed` → AC-6
 

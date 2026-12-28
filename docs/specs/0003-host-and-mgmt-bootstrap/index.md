@@ -1,7 +1,7 @@
 # 0003. IncusOS host and mgmt VM bootstrap
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: Accepted
 
 ## Summary
 
@@ -15,11 +15,12 @@ Covers REQ-01, REQ-11 in `docs/01-requirements.md`.
 - As the lab owner, I want one management VM that builds and runs everything so that nothing depends on a laptop.
 
 **Acceptance criteria**:
-- **AC-1**: The host has Secure Boot on, pool `local` online, and keeps its management IP after the trunk change.
+- **AC-1**: The host has Secure Boot on, pool `local` online, and keeps its management IP after the trunk is set up.
 - **AC-2**: The bootstrap finishes with exit code 0, and every tool it needs is present.
 - **AC-3**: `incus info` on `mgmt` shows the IncusOS server.
 - **AC-4**: A DHCP client on `mgmt-net` gets an address, no gateway and no DNS.
 - **AC-5**: After a host reboot, the management IP and `mgmt` return without help.
+- **AC-6**: After the trunk adapter is replugged, tagged traffic passes again without help, and management never drops.
 
 ## Decision
 
@@ -41,14 +42,16 @@ See [rationale.md](rationale.md).
 
 | Action | Value produced or used | Source |
 |---|---|---|
-| Trunk change | VLAN list | Every `uplink_vlans` value in `lab-config.yaml` |
+| Trunk | Name and adapter | `incus.trunk_nic` and `incus.trunk_mac` in `lab-config.yaml` |
+| Trunk | VLAN list | Every `uplink_vlans` value in `lab-config.yaml` |
 | `mgmt-net` | Subnet and `mgmt` IP | `incus.mgmt_network` in `lab-config.yaml` |
-| `mgmt` VM | Disk size | `mgmt_vm.disk` |
+| `mgmt` VM | Disk, CPU, memory | `mgmt_vm` in `lab-config.yaml` |
+| `mgmt` VM | NIC addresses | Fixed: `02:4c:42:00:00:00` (Internet) and `02:4c:42:00:00:01` (`mgmt-net`), the pod pattern of spec 0006 with pod 0 |
 | Trust | Client certificate | Generated on `mgmt` at first run, kept in root's Incus config directory |
 | Tools | distrobuilder version | Commit pinned in `bootstrap/mgmt-cloud-init.yaml` |
 
 **Key invariants**:
-- The host's management role is never removed from its only NIC.
+- The management NIC always lists the `management` and `cluster` roles itself, and never carries lab VLANs.
 - Running the bootstrap again changes nothing.
 
 **Security model**: The `mgmt` certificate has full control of the server. Only root on `mgmt` can read it.
@@ -58,7 +61,7 @@ See [rationale.md](rationale.md).
 ### Detailed design
 
 1. **Host:** IncusOS with Secure Boot, TPM 2.0, ZFS pool `local` and a static management IP. Set `volume.zfs.remove_snapshots=true` on the pool.
-2. **Trunk NIC:** `roles: [management, cluster, instances]`. Giving the only NIC just `instances` removes host management. `vlan_tags` lists every VLAN in every pod's `uplink_vlans`; the IncusOS bridge drops unlisted VLANs. Apply with `confirmation_timeout` so a mistake rolls back.
+2. **Trunk adapter:** a second entry under `interfaces`, separate from management: `name: <incus.trunk_nic>`, `hwaddr: <incus.trunk_mac>`, `roles: [instances]`, `required_for_online: "no"`, no `addresses`. `vlan_tags` lists every VLAN in every pod's `uplink_vlans`; the IncusOS bridge drops unlisted VLANs. In the same change give the management NIC `roles: [management, cluster]`: IncusOS assigns those by itself only while no role is set anywhere. Leave its address, routes and DNS alone. Apply with `confirmation_timeout` so a mistake rolls back, and confirm only after reaching the server again.
 3. **`mgmt-net` is created here, not by OpenTofu**, because `mgmt` needs it before OpenTofu can run:
    - `ipv4.address=10.250.0.1/16`, `ipv4.nat=true`, `ipv6.address=none`
    - `ipv4.dhcp.ranges=10.250.255.1-10.250.255.250`, so dynamic leases never collide with pod addresses
@@ -70,11 +73,11 @@ See [rationale.md](rationale.md).
 
 ## Build plan
 
-1. [ ] Set host storage options and the trunk NIC, with `confirmation_timeout`, satisfies **AC-1**
-2. [ ] Create `mgmt-net`, satisfies **AC-4**
-3. [ ] Launch `mgmt` with the cloud-init file and both NICs, satisfies **AC-2**
-4. [ ] Create and trust the client certificate, add the remote, switch to it, satisfies **AC-3**
-5. [ ] Set `mgmt` to start with the host, then reboot the host to prove it (ask first), satisfies **AC-5**
+1. [x] Set host storage options and the trunk adapter, with `confirmation_timeout`, satisfies **AC-1**, **AC-6**
+2. [x] Create `mgmt-net`, satisfies **AC-4**
+3. [x] Launch `mgmt` with the cloud-init file and both NICs, satisfies **AC-2**
+4. [x] Create and trust the client certificate, add the remote, switch to it, satisfies **AC-3**
+5. [x] Set `mgmt` to start with the host, then reboot the host to prove it (ask first), satisfies **AC-5**
 
 ## Consequences
 

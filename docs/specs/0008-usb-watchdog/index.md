@@ -21,6 +21,7 @@ Covers REQ-07, REQ-10 in `docs/01-requirements.md`.
 - **AC-4**: A missing dongle is logged once, shown as `missing`, and does not affect anything else.
 - **AC-5**: A replug during a reset does not break the reset, and is repaired afterwards.
 - **AC-6**: A replugged wired client signs in again without help.
+- **AC-7**: The trunk adapter is never attached to a VM, also when it is the same model as a client dongle, and also while it is unplugged and replugged.
 
 ## Decision
 
@@ -45,12 +46,14 @@ See [rationale.md](rationale.md).
 | Identify | MAC in use | `GET /1.0/instances/<vm>/state`, `network.*.hwaddr` |
 | Identify | Expected MAC | `pods[].usb_macs` |
 | Bind | Bus and device number | `GET /1.0/resources`, read in the same tick |
-| Bind | Which devices are lab dongles, and free | `usb_ids` in `lab-config.yaml` (from the `V20` listing), and in no `usb-<client>` profile |
+| Bind | Which devices are lab dongles, and free | `usb_ids` in `lab-config.yaml` (from the `V20` listing), in no `usb-<client>` profile, and not the trunk |
+| Protect | Trunk adapter | `incus.trunk_mac`, matched to its bus and device number through `network.cards` in `GET /1.0/resources` |
 | Report | `missing` state | `/var/lib/labctl/usb.json`, read by `labctl status` |
 
 **Key invariants**:
 - A bus and device number is an address, never an identity.
 - USB devices that are not lab dongles are never touched.
+- The trunk adapter is never attached to a VM. It carries the uplinks of every pod.
 
 **Security model**: Runs as a root service on `mgmt`, with the same certificate as `labctl`.
 
@@ -65,6 +68,7 @@ See [rationale.md](rationale.md).
    - Guest shows another client's MAC: two dongles are swapped. Correct both profiles.
    - Guest shows no dongle MAC: find the right one. Use the MAC in host `resources` if the host shows it. Otherwise attach unassigned dongles of the same vendor and product one at a time, read the MAC and keep the match.
    - Not found: log once, mark `missing` in `labctl status`, retry later. Never crash.
+   - **Never the trunk.** `usb_ids` cannot tell it apart, because it may be the same model as a client dongle. A device whose MAC the host shows is attached only if that MAC is the one wanted. A device without a visible MAC is tried only while the host shows `trunk_mac` on a different device in the same reading. If the trunk is not visible, try nothing, log once, and wait.
 4. Act only after two consecutive bad readings, so a hub that is still enumerating is left alone.
 5. **Only edit the client's `usb-<client>` profile** (`busnum`, `devnum`, `required=false`). Never edit the instance.
 6. **Do not reboot.** Incus hot-plugs USB into running VMs. Reboot only if the guest agent has not reported the dongle 60 s after a correct attach, once per incident.
@@ -74,7 +78,7 @@ See [rationale.md](rationale.md).
 ## Build plan
 
 1. [ ] Read MACs and compare, report only, satisfies **AC-4**
-2. [ ] Bind through the profile, after two bad readings, satisfies **AC-1**, **AC-2**, **AC-6**
+2. [ ] Bind through the profile, after two bad readings, never the trunk, satisfies **AC-1**, **AC-2**, **AC-6**, **AC-7**
 3. [ ] Host reboot handling, satisfies **AC-3**
 4. [ ] Pod locks, satisfies **AC-5**
 

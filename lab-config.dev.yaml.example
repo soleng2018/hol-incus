@@ -1,0 +1,132 @@
+# IncusOS Remote Lab - DEV sizing for bring-up on a small server (copy to lab-config.yaml; gitignored)
+# Same as lab-config.yaml.example, except: smaller VMs, and two Windows clients per pod (one Wi-Fi, one wired).
+# Not for real classes: speed and reset times are not representative.
+
+incus:
+  endpoint: "https://192.168.1.10:8443"
+  trunk_nic: "trunk"                      # Our name for the port that carries the firewall uplink VLANs. Never the management port
+  trunk_mac: "REPLACE"                    # MAC of that port, built in or USB, from `incus admin os system network show`. Never listed under usb_macs
+  storage_pool: "local"
+  mgmt_network:
+    name: "mgmt-net"
+    subnet: "10.250.0.0/16"               # .0.1 = Incus bridge, .0.2 = mgmt VM, .<pod>.x = pod VMs
+    mgmt_vm_ip: "10.250.0.2"              # Must not overlap any Nile segment or lab subnet
+
+mgmt_vm:
+  cpu: 2
+  memory: "4GiB"
+  disk: "60GiB"                           # Thin-provisioned. See spec 0003 for the breakdown
+
+cloudflare:
+  account_id: "REPLACE"
+  zone_id: "REPLACE"
+  api_token: "REPLACE"                    # Tunnel, DNS and Access edit rights
+  tunnel_id: "REPLACE"                    # Dashboard-created (remotely managed) tunnel
+  tunnel_token: "REPLACE"
+  base_domain: "example.com"              # pod1-fw.example.com. A deeper name needs Advanced Certificate Manager
+  access_idp_id: "REPLACE"                # Authentik, as configured in Cloudflare Access
+  pod_access_groups:                      # Who may open which pod
+    1: ["pod1-students@example.com"]
+    2: ["pod2-students@example.com"]
+
+images:
+  windows:
+    name: "win11-golden"
+    iso_path: "./isos/Win11_24H2_x64.iso" # Must contain Pro or Enterprise (Home cannot host RDP)
+    edition: "Windows 11 Pro"
+    virtio_iso_path: "./isos/virtio-win.iso"
+    files_dir: "./windows-assets"         # certs/ -> Trusted Root, drivers/ -> pnputil, everything else -> C:\LabTools
+    root_disk: "64GiB"
+    username: "labuser"
+    password: "CHANGE_ME_RDP_PASS"
+    autologon: true
+  opnsense:
+    name: "opnsense-golden"
+    freebsd_image: "images:freebsd/15.1"  # Must match the FreeBSD major version of `release`
+    release: "26.7"                       # Pinned. The packet-loss patch is tested against this release
+    root_disk: "20GiB"
+    admin_password: "CHANGE_ME_FW_PASS"
+    student_username: "student"           # Limited account: Firewall and Shaper pages only
+    student_password: "CHANGE_ME_STUDENT_PASS"
+  linux:
+    name: "linux-golden"
+    source_image: "images:ubuntu/26.04/cloud"
+
+reset_hook:                               # Spec 0011: the reservations app calls this when a lab ends
+  hostname: "lab-hook.example.com"
+  signing_secret: "REPLACE"               # Same value as in the reservations app. 16+ characters
+  access_service_token_id: "REPLACE"      # ID of the Cloudflare service token the app uses. Never its secret
+
+lab:
+  project_prefix: "pod"                   # The number of pods is the number of entries under `pods`
+
+# Identical logical configuration applied to EVERY pod
+pod_template:
+  opnsense:
+    cpu: 2
+    memory: "3GiB"
+    ospf:
+      router_id: "1.1.1.1"
+      area: "0.0.0.0"
+      network_type: "broadcast"           # OPNsense default
+      hello_interval: 10                  # Nile reads these from the firewall and adopts them
+      dead_interval: 40                   # Lower both (for example 5 and 20) for faster failover
+    # 1, 2 or 4 routed uplinks. OPNsense is .1 and the Nile switch is .2 on each /30.
+    # Option A (below): one Nile switch with two uplinks.
+    uplinks:
+      - { name: "uplink1", ip: "172.16.250.1/30", peer: "nile-sw1" }
+      - { name: "uplink2", ip: "172.16.1.1/30",   peer: "nile-sw1" }
+    # Option B: two Nile switches with two uplinks each. Add these and give each pod four uplink_vlans.
+    #  - { name: "uplink3", ip: "172.16.251.1/30", peer: "nile-sw2" }
+    #  - { name: "uplink4", ip: "172.16.2.1/30",   peer: "nile-sw2" }
+    dhcp:
+      service_ip: "172.16.253.2"          # Loopback on OPNsense. Nile Portal -> external DHCP server
+      dns: ["8.8.8.8"]
+      domain: "selab.net"
+      subnets:                            # `name` becomes a firewall alias, for example NET_SEG18
+        - { name: "SEG18", subnet: "192.168.18.0/24", gateway: "192.168.18.1", range_start: "192.168.18.11", range_end: "192.168.18.11" }  # ONE address on purpose: the second client gets no lease (lab exercise)
+        - { name: "SEG19", subnet: "192.168.19.0/24", gateway: "192.168.19.1", range_start: "192.168.19.11", range_end: "192.168.19.254" }  # Normal scope
+        - { name: "SEG20", subnet: "192.168.20.0/24", gateway: "192.168.20.1", range_start: "192.168.20.11", range_end: "192.168.20.254" }
+    # Typed in by hand, like the uplinks: subnets the Nile switches and APs use themselves.
+    # Student rules and packet loss never touch them. The uplink /30s are added automatically.
+    nile_infra_subnets: ["REPLACE"]
+    radius:
+      service_ip: "172.16.254.2"          # Loopback on OPNsense. Nile Portal -> external RADIUS server
+      shared_secret: "nile123"
+      client_cidrs: ["172.16.0.0/16", "192.168.0.0/16"]
+      tls_certs:                          # Leave empty to auto-generate self-signed EAP certs
+        ca_cert: "./certs/ca.pem"
+        server_cert: "./certs/server.crt"
+        server_key: "./certs/server.key"
+      users:
+        - username: "bob"                 # Lab failure scenario: RADIUS accepts him but sends no segment
+          password: "hello"
+          expect: "no_segment"
+        - { username: "employee",   password: "nilesecure", netseg: "Employee" }     # Exact, case-sensitive segment name
+        - { username: "contractor", password: "nilesecure", netseg: "Contractor" }
+    impairment:
+      pipe_name: "LAB_IMPAIR"             # Ships disabled. Students set delay and loss, then enable it
+      bandwidth_gbit: 1
+
+  # Every client gets its own USB dongle. `wired` = USB Ethernet cabled straight into a Nile switch port.
+  clients:
+    - { name: "win-wifi-1",  os: "windows", connection: "wireless", cpu: 2, memory: "4GiB", mgmt_host_octet: 11 }
+    - { name: "win-wired-1", os: "windows", connection: "wired",    cpu: 2, memory: "4GiB", mgmt_host_octet: 13 }
+
+# USB vendor:product of every dongle model in use, from `./20-usb-identity.sh`. No other USB device is ever touched
+usb_ids: ["REPLACE"]
+
+# Per-pod physical bindings
+pods:
+  - id: 1
+    testbed_domain: "nileworkshop-1.com"  # The testbed's Domain in the reservations app
+    uplink_vlans: [101, 102]              # One per uplink, in order
+    usb_macs:                             # One per client: Wi-Fi and Ethernet dongles alike
+      win-wifi-1: "aa:bb:cc:dd:ee:01"
+      win-wired-1: "aa:bb:cc:dd:ee:03"
+  - id: 2
+    testbed_domain: "nileworkshop-2.com"
+    uplink_vlans: [201, 202]
+    usb_macs:
+      win-wifi-1: "aa:bb:cc:dd:ee:04"
+      win-wired-1: "aa:bb:cc:dd:ee:06"

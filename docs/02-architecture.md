@@ -12,7 +12,7 @@
                     | Windows clients (one pod)    |    | OPNsense VM (same pod)        |
                     | win-wifi-1/2   win-wired-1   |    | DHCP, RADIUS, firewall, NAT   |
                     +----+-----------------+-------+    +--------------+----------------+
-               USB Wi-Fi |    USB Ethernet |          tagged uplink VLANs, trunk NIC
+               USB Wi-Fi |    USB Ethernet |          tagged uplink VLANs, trunk adapter
                          |                 |                           |
                     RF chamber    cable straight into         distribution switch
                          |        the Nile switch                      | 1, 2 or 4 routed /30 links
@@ -36,6 +36,7 @@ Each wired client therefore needs a device wired directly to a Nile port:
 The distribution switch stays in the **uplink** path. OSPF, DHCP relay and RADIUS cross it normally.
 
 ## 3. Uplinks and service addresses
+- **The trunk is its own port.** Host management uses one port. Every uplink VLAN of every pod uses a second one, cabled to the distribution switch, so VLAN changes do not touch management. On a production server both are built in. On a server with one built in port, the trunk is a USB Ethernet adapter. The setup is the same: `trunk_mac` picks the port. All uplinks share that one cable: its speed is the limit for all pods together, and unplugging it takes every uplink down.
 - **One switch, two uplinks** or **two switches, two uplinks each**. Every link is its own `/30` and VLAN. OSPF installs all equal-cost paths.
 - With several links, no link address is a safe target for DHCP relay and RADIUS: if that link fails, so does the service. OPNsense therefore has two **loopback** addresses, advertised in OSPF as `/32`: `172.16.253.2` for DHCP and `172.16.254.2` for RADIUS. Configure these in the Nile Portal. v2 called them "VIPs"; there is one firewall and no failover.
 
