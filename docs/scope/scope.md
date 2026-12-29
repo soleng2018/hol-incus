@@ -125,7 +125,7 @@ Each client VM owns one Wi-Fi or Ethernet dongle.
    - [ ] Host reboot and locks (AC-3, 5)
 - [ ] Verify it: `/check verify usb dongle watchdog`
 - [ ] Test it: `/test usb dongle watchdog`
-Spec [0008](../specs/0008-usb-watchdog/index.md) · code (filled by /develop)
+Spec [0008](../specs/0008-usb-watchdog/index.md) · code in `lab/usb.py`, `bootstrap/systemd/`
 
 ### 9. Golden state and reset · in-progress
 Each pod has a saved clean state, taken before any student uses it.

@@ -1,0 +1,13 @@
+[Unit]
+Description=Gives USB dongles back to their client VMs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lab/labctl usb check
+Environment=HOME=/root PYTHONUNBUFFERED=1
+TimeoutStartSec=5min
+# Its own messages only, not a "Starting" and "Finished" every 15 seconds.
+SyslogLevel=notice
+LogLevelMax=notice

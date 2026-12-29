@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from lab import certs, config, images, incus, locks, opnsense, tofu
+from lab import certs, config, images, incus, locks, opnsense, tofu, usb
 from lab.errors import LabError
 
 DEFAULT_CONFIG = Path(__file__).parent.parent / "lab-config.yaml"
@@ -150,12 +150,20 @@ def status(args: argparse.Namespace) -> int:
     missing = images.missing(wanted)
     for image in wanted:
         print(f"{'image':<8} {image.alias:<32} {'not built' if image in missing else 'ready'}")
-    print("USB dongles: not built yet")
+    for line in usb.table(settings):
+        print(f"{'dongle':<8} {line}")
     return 0
 
 
 def usb_list(args: argparse.Namespace) -> int:
-    return not_built("usb list")
+    for line in usb.table(config.load(args.config)):
+        print(line)
+    return 0
+
+
+def usb_check(args: argparse.Namespace) -> int:
+    usb.Watchdog(config.load(args.config), args.dry_run).run()
+    return 0
 
 
 def _time(text: str) -> datetime:
@@ -193,9 +201,11 @@ def build_parser() -> argparse.ArgumentParser:
     add(commands, "status", status, "show pods, USB dongles and images")
     add(commands, "validate", validate, "check lab-config.yaml without changing anything")
 
-    usb = commands.add_parser("usb", help="usb list: show each client's USB dongle", description="USB dongles")
-    usb_commands = usb.add_subparsers(title="commands", metavar="COMMAND", required=True)
+    dongles = commands.add_parser("usb", help="usb list: show each client's USB dongle", description="USB dongles")
+    usb_commands = dongles.add_subparsers(title="commands", metavar="COMMAND", required=True)
     add(usb_commands, "list", usb_list, "show each client's USB dongle")
+    command = add(usb_commands, "check", usb_check, "give dongles back to their clients. The watchdog runs this")
+    command.add_argument("--dry-run", action="store_true", help="show what would change, and change nothing")
     return parser
 
 

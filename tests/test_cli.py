@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lab import certs, images, incus, locks, opnsense, tofu
+from lab import certs, images, incus, locks, opnsense, tofu, usb
 from lab.cli import EXIT_FAILED, EXIT_NO_TIME, EXIT_NOT_BUILT, main
 from lab.errors import LabError
 
@@ -203,8 +203,17 @@ def test_reset_needs_six_minutes(minutes, code, lab):
     assert lab.run("reset", "--pod", "pod1", "--by", by.isoformat()) == code
 
 
-def test_status_shows_only_pod_vms(lab, capsys):
+def test_usb_check_uses_the_config_and_the_dry_run_switch(lab, monkeypatch):
+    calls = []
+    monkeypatch.setattr(usb.Watchdog, "run", lambda self: calls.append((self.config["usb_ids"], self.dry_run)))
+    assert lab.run("usb", "check", "--dry-run") == 0 and lab.run("usb", "check") == 0
+    assert [dry_run for _, dry_run in calls] == [True, False]
+
+
+def test_status_shows_only_pod_vms(lab, capsys, monkeypatch):
+    monkeypatch.setattr(usb, "table", lambda _: ["pod1 win-wifi-1 missing"])
     assert lab.run("status") == 0
     lines = [line.split(maxsplit=2) for line in capsys.readouterr().out.splitlines()]
     assert ["pod1", "opnsense", "Running"] in lines
     assert ["pod1", "win-wifi-1", "not created"] in lines
+    assert ["dongle", "pod1", "win-wifi-1 missing"] in lines

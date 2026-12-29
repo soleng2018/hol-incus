@@ -37,7 +37,7 @@ See [rationale.md](rationale.md).
 
 **Data model sketch**: `/var/lib/labctl/usb.json`: per client, the expected MAC, state (`healthy`, `rebinding`, `missing`), bad reading count and last change.
 
-**API surface**: `usb-watchdog.timer` on `mgmt`, and `./labctl usb list`.
+**API surface**: `usb-watchdog.timer` on `mgmt`, which runs `./labctl usb check`, and `./labctl usb list`. `./labctl usb check --dry-run` only reports. `bootstrap/push.sh` installs the timer and `bootstrap/push.sh --watchdog` switches it on.
 
 **Value sourcing**:
 
@@ -68,8 +68,8 @@ See [rationale.md](rationale.md).
    - Guest shows another client's MAC: two dongles are swapped. Correct both profiles.
    - Guest shows no dongle MAC: find the right one. Use the MAC in host `resources` if the host shows it. Otherwise attach unassigned dongles of the same vendor and product one at a time, read the MAC and keep the match.
    - Not found: log once, mark `missing` in `labctl status`, retry later. Never crash.
-   - **Never the trunk.** `usb_ids` cannot tell it apart, because it may be the same model as a client dongle. A device whose MAC the host shows is attached only if that MAC is the one wanted. A device without a visible MAC is tried only while the host shows `trunk_mac` on a different device in the same reading. If the trunk is not visible, try nothing, log once, and wait.
-4. Act only after two consecutive bad readings, so a hub that is still enumerating is left alone.
+   - **Never the trunk.** `usb_ids` cannot tell it apart, because it may be the same model as a client dongle. A device whose MAC the host shows is attached only if that MAC is the one wanted. A device without a visible MAC is tried only while the host shows `trunk_mac` on a different device in the same reading. If the trunk is not visible, attach nothing at all, log once, and wait. If a VM ever holds the trunk, take it away at once, without waiting for a second reading.
+4. Act only after two consecutive bad readings, so a hub that is still enumerating is left alone. Then also clear a number that no longer belongs to the client's dongle: another device, even the trunk, could get it next. The same unknown dongle is tried again only after 5 minutes. Windows can still report a detached dongle for about 30 seconds, so while trying dongles, addresses left over from the last try are ignored and the next one gets its full time after they are gone.
 5. **Only edit the client's `usb-<client>` profile** (`busnum`, `devnum`, `required=false`). Never edit the instance.
 6. **Do not reboot.** Incus hot-plugs USB into running VMs. Reboot only if the guest agent has not reported the dongle 60 s after a correct attach, once per incident.
 7. **Host reboot:** clients do not autostart. The watchdog clears every USB profile, starts the clients, binds dongles by the steps above and only then reports healthy.

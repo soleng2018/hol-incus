@@ -1,0 +1,10 @@
+[Unit]
+Description=Checks the USB dongles every 15 seconds
+
+[Timer]
+OnCalendar=*:*:0/15
+# The default is one minute.
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

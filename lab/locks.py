@@ -8,21 +8,25 @@ import fcntl
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TextIO
 
 from lab.errors import LabError
 
 LOCK_DIR = Path("/run/labctl")
 
 
-@contextmanager
-def _hold(name: str, mode: int) -> Iterator[None]:
+def _open(name: str) -> TextIO:
     path = LOCK_DIR / f"{name}.lock"
     try:
         LOCK_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        file = path.open("a")
+        return path.open("a")
     except OSError as error:
         raise LabError(f"cannot open {path}: {error.strerror}. Run labctl as root on mgmt") from error
-    with file:
+
+
+@contextmanager
+def _hold(name: str, mode: int) -> Iterator[None]:
+    with _open(name) as file:
         try:
             fcntl.flock(file, mode | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -48,3 +52,16 @@ def reading() -> Iterator[None]:
 def one_pod(pod: str) -> Iterator[None]:
     with _hold("global", fcntl.LOCK_SH), _hold(pod, fcntl.LOCK_EX):
         yield
+
+
+@contextmanager
+def free_pod(pod: str) -> Iterator[bool]:
+    """The same locks as `one_pod`, without waiting. Says whether it got them."""
+    with _open("global") as everything, _open(pod) as own:
+        try:
+            fcntl.flock(everything, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(own, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True

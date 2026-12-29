@@ -2,9 +2,10 @@
 # Copies this repository and lab-config.yaml to /opt/lab on the mgmt VM (spec 0003). Safe to run again.
 #   LAB_REMOTE=labserver bootstrap/push.sh [--dry-run] [--assets]
 #   --assets also copies the large folders isos/, windows-assets/ and certs/
+#   --watchdog also switches the USB watchdog on (spec 0008). It attaches dongles by itself from then on
 . "$(dirname "$0")/common.sh"
-assets=0
-for a in "$@"; do case "$a" in --dry-run) DRY=1;; --assets) assets=1;; *) sed -n 2,4p "$0"; exit 2;; esac; done
+assets=0; watchdog=0
+for a in "$@"; do case "$a" in --dry-run) DRY=1;; --assets) assets=1;; --watchdog) watchdog=1;; *) sed -n 2,5p "$0"; exit 2;; esac; done
 cd "$ROOT"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 # What git tracks or would track, so ignored files, .git and secrets never go along.
@@ -21,4 +22,8 @@ incus file push -q --mode 0600 --uid 0 --gid 0 "$CONFIG" "$R$MGMT/opt/lab/lab-co
 if [ $assets = 1 ]; then
   for d in isos windows-assets certs; do if [ -d "$d" ]; then incus file push -r "$d" "$R$MGMT/opt/lab/"; fi; done
 fi
+incus exec "$R$MGMT" -- sh -ec '
+  cp /opt/lab/bootstrap/systemd/usb-watchdog.* /etc/systemd/system/; systemctl daemon-reload
+  [ '$watchdog' = 0 ] || systemctl enable -q --now usb-watchdog.timer
+  echo "USB watchdog: $(systemctl is-active usb-watchdog.timer || true)"' </dev/null
 echo "Done."
