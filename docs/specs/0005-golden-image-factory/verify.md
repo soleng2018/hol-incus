@@ -9,6 +9,8 @@
 
 ## Commands
 
+- [x] `Test-LabNetwork.ps1` on every pod client → PASS, and it fails after DHCP is switched on by hand → AC-8
+- [x] Run `V70`, where one clone has a lab MAC and one does not → the first is static, the second uses DHCP, both pass → AC-8
 - [x] Build all images with nobody at the console → completes → AC-1
 - [x] `Test-LabNetwork.ps1` on two clones without dongles → PASS, no route to `8.8.8.8` → AC-3
 - [x] (after feature 6) Change the RDP password, then `apply --dry-run` → a new image is reported, running VMs are not replaced → AC-5
@@ -16,7 +18,7 @@
 
 ## Acceptance-criteria coverage
 
-AC-1 command · AC-2 manual · AC-3 command · AC-4 manual · AC-5 command · AC-6 manual · AC-7 manual
+AC-1 command · AC-2 manual · AC-3 command · AC-4 manual · AC-5 command · AC-6 manual · AC-7 manual · AC-8 command
 
 ## Also run now
 

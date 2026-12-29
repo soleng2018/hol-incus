@@ -23,6 +23,7 @@ Covers REQ-05, REQ-06, REQ-11, REQ-12 in `docs/01-requirements.md`.
 - **AC-5**: Changing any input, even only a password, produces a new image and leaves running VMs alone.
 - **AC-6**: In OPNsense, Delay and Packet loss are both visible on a pipe, and a loss of 2 appears as `plr 0.02`.
 - **AC-7**: On every clone, the lab user has one client certificate with its private key for each RADIUS user marked `client_cert`. No client certificate is a trusted root, and no `.pfx` file is left on the disk.
+- **AC-8**: A clone with a lab MAC sets its own static management address at every start, with no gateway and no DNS. A clone with any other MAC keeps using DHCP.
 
 ## Decision
 
@@ -52,6 +53,7 @@ See [rationale.md](rationale.md).
 | Certificates | Who gets a client certificate | `radius.users` with `client_cert: true` |
 | Certificates | Password of the `.pfx` files | `images.windows.password` |
 | Clone | Computer name | Random, from `clone-unattend.xml` |
+| Clone | Management address | The last two numbers from its MAC (`02:4c:42:<pod>:01:<octet>`, in hex), the first two from `mgmt_vm_ip` |
 
 **Key invariants**:
 - OPNsense is never updated in place, because an update removes the packet loss patch.
@@ -91,9 +93,18 @@ RDP uses the management NIC. **Everything else uses the Wi-Fi or wired dongle.**
 
 | Layer | What it does | Where |
 | :--- | :--- | :--- |
-| DHCP | Management NIC gets an address but no gateway and no DNS | spec 0003 |
-| Windows | Management NIC refuses default routes, has metric 9000, no IPv6, no DNS registration. RDP is allowed only there, only from `10.250.0.2` | `Set-LabNetwork.ps1` |
+| DHCP | Until the Windows script has run for the first time, the management NIC uses DHCP, which gives no gateway and no DNS | spec 0003 |
+| Windows | Management NIC has a static address, refuses default routes, has metric 9000, no IPv6, no DNS registration. RDP is allowed only there, only from `10.250.0.2` | `Set-LabNetwork.ps1` |
 | Hypervisor | NIC ACL allows only RDP from `mgmt`. A student who adds a gateway by hand still gets nowhere | spec 0006 |
+
+**Static address.** At every start, `Set-LabNetwork.ps1` reads the MAC of the management NIC. If it has the form `02:4c:42:<pod>:01:<octet>`, the script:
+- works out the address: `02:4c:42:01:01:0b` with `mgmt_vm_ip` `10.250.0.2` gives `10.250.1.11/16`
+- turns DHCP off on this NIC, removes any other IPv4 address and any DNS server, and sets the address in the persistent store, so it is also part of `golden`
+- changes nothing if all of this is already right
+
+`Test-LabNetwork.ps1` checks the same. With a lab MAC: DHCP off, exactly one IPv4 address, the right one with `/16`. With any other MAC: DHCP on.
+
+With any other MAC the script leaves DHCP on. The Windows image build and temporary test VMs need that. `V70` tests both: one clone with a lab MAC and one without. No pod number or address is stored in the image, so one image serves every pod.
 
 RDP needs no gateway because `mgmt` is on the same subnet. With the dongle down, the client has no Internet at all. That is correct.
 
@@ -119,6 +130,7 @@ Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_di
 4. [x] Windows: `Lab Network` startup task and wired 802.1X service, satisfies **AC-3**, **AC-4**
 5. [x] OPNsense: bootstrap, plugins, patch, starting config, publish, satisfies **AC-1**, **AC-6**
 6. [x] Linux: copy the source image, satisfies **AC-1**
+7. [x] Windows: static management address from the MAC, in `Set-LabNetwork.ps1`, and a check of it in `Test-LabNetwork.ps1`, satisfies **AC-8**
 
 ## Consequences
 

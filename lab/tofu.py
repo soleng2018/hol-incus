@@ -85,3 +85,18 @@ def lost_vms(changes: list[dict[str, Any]]) -> list[str]:
         for change in changes
         if change["type"] == VM_TYPE and "delete" in change["change"]["actions"]
     ]
+
+
+def changed_vms(changes: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """(pod, name) of the VMs that get other settings. Being switched off is not a setting."""
+    result = []
+    for change in changes:
+        before, after = change["change"]["before"], change["change"].get("after") or {}
+        unknown = change["change"].get("after_unknown") or {}
+        if change["type"] != VM_TYPE or change["change"]["actions"] != ["update"]:
+            continue
+        # An unknown value is only reported back by the server.
+        settings = {key for key, value in after.items() if value != before.get(key) and unknown.get(key) is not True}
+        if settings - {"running"}:
+            result.append((before.get("project") or "default", before["name"]))
+    return result

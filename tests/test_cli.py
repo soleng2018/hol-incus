@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from lab import certs, images, incus, locks, opnsense, tofu, usb
-from lab.cli import EXIT_FAILED, EXIT_NO_TIME, EXIT_NOT_BUILT, main
+from lab import certs, golden, images, incus, locks, opnsense, tofu, usb
+from lab.cli import EXIT_FAILED, EXIT_NO_TIME, build_parser, main, usb_check
 from lab.errors import LabError
 
 ROOT = Path(__file__).parent.parent
@@ -42,7 +42,13 @@ def lab(settings, write, server, monkeypatch, tmp_path):
     monkeypatch.setattr(images, "missing", lambda _: lab.missing)
     monkeypatch.setattr(images, "build", lambda wanted: lab.built.extend(image.alias for image in wanted))
     lab.missing, lab.built, lab.firewalls = [], [], []
-    monkeypatch.setattr(opnsense, "configure", lambda _, pod, *rest: lab.firewalls.append((pod["id"], rest[-1])) or [])
+    monkeypatch.setattr(golden, "UNFINISHED", tmp_path / "refresh")
+    monkeypatch.setattr(golden, "resume", lambda _: [])
+    monkeypatch.setattr(golden, "client", lambda *_: False)
+    monkeypatch.setattr(golden, "firewall", lambda _, pod, base: lab.firewalls.append((pod["id"], False)) or [])
+    monkeypatch.setattr(
+        opnsense, "configure", lambda _, pod, *rest, dry_run: lab.firewalls.append((pod["id"], dry_run)) or []
+    )
     monkeypatch.setattr(tofu, "plan", lambda *_: lab.changes)
     monkeypatch.setattr(tofu, "apply", lambda *_: setattr(lab, "applied", lab.applied + 1))
     return lab
@@ -170,7 +176,7 @@ def test_one_failing_firewall_does_not_stop_the_others(lab, server, capsys, monk
         done.append(pod["id"])
         return ["RADIUS user guest: added"]
 
-    monkeypatch.setattr(opnsense, "configure", configure)
+    monkeypatch.setattr(golden, "firewall", configure)
     assert lab.run("apply") == EXIT_FAILED
     result = capsys.readouterr()
     assert done == [2] and "pod2: firewall RADIUS user guest: added" in result.out
@@ -197,10 +203,43 @@ def test_unknown_pod_is_refused(lab, capsys):
     assert "Known pods: pod1, pod2" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("minutes", "code"), [(5, EXIT_NO_TIME), (7, EXIT_NOT_BUILT)])
-def test_reset_needs_six_minutes(minutes, code, lab):
+@pytest.mark.parametrize(("minutes", "code"), [(5, EXIT_NO_TIME), (7, 0)])
+def test_reset_needs_six_minutes(minutes, code, lab, monkeypatch):
+    done = []
+    monkeypatch.setattr(golden, "reset", lambda _, pod: done.append(pod) or [])
+    monkeypatch.setattr(golden, "wait_until_ready", lambda *_: None)
     by = datetime.now(UTC) + timedelta(minutes=minutes)
     assert lab.run("reset", "--pod", "pod1", "--by", by.isoformat()) == code
+    assert done == ([] if code else ["pod1"])
+
+
+def test_reset_frees_the_pod_for_the_watchdog_before_it_waits(lab, monkeypatch, capsys):
+    """The watchdog skips a locked pod, and the pod is not ready before it gave the dongles back."""
+    free = []
+
+    def look(*_):
+        with locks.free_pod("pod1") as got_it:
+            free.append(got_it)
+        return []
+
+    monkeypatch.setattr(golden, "reset", look)
+    monkeypatch.setattr(golden, "wait_until_ready", look)
+    assert lab.run("reset", "--pod", "pod1") == 0
+    assert free == [False, True]
+    assert "pod1: ready after" in capsys.readouterr().out
+
+
+def test_one_failing_reset_does_not_stop_the_others(lab, monkeypatch, capsys):
+    def reset(_, pod):
+        if pod == "pod1":
+            raise LabError("no clean state")
+        return []
+
+    monkeypatch.setattr(golden, "reset", reset)
+    monkeypatch.setattr(golden, "wait_until_ready", lambda *_: None)
+    assert lab.run("reset", "--all") == EXIT_FAILED
+    result = capsys.readouterr()
+    assert "pod2: ready" in result.out and "no clean state" in result.err
 
 
 def test_usb_check_uses_the_config_and_the_dry_run_switch(lab, monkeypatch):
@@ -208,6 +247,20 @@ def test_usb_check_uses_the_config_and_the_dry_run_switch(lab, monkeypatch):
     monkeypatch.setattr(usb.Watchdog, "run", lambda self: calls.append((self.config["usb_ids"], self.dry_run)))
     assert lab.run("usb", "check", "--dry-run") == 0 and lab.run("usb", "check") == 0
     assert [dry_run for _, dry_run in calls] == [True, False]
+
+
+def test_usb_list_shows_one_line_per_client(lab, monkeypatch, capsys):
+    monkeypatch.setattr(usb, "table", lambda _: ["pod1 win-wifi-1 healthy", "pod1 win-wired-1 missing"])
+    assert lab.run("usb", "list") == 0
+    assert capsys.readouterr().out.splitlines() == ["pod1 win-wifi-1 healthy", "pod1 win-wired-1 missing"]
+
+
+def test_watchdog_service_runs_a_command_that_exists_and_really_repairs():
+    unit = (ROOT / "bootstrap/systemd/usb-watchdog.service").read_text()
+    command = next(line for line in unit.splitlines() if line.startswith("ExecStart=")).split()
+    assert command[0] == "ExecStart=/opt/lab/labctl"
+    args = build_parser().parse_args(command[1:])
+    assert args.run is usb_check and args.dry_run is False
 
 
 def test_status_shows_only_pod_vms(lab, capsys, monkeypatch):

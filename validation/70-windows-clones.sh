@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7)
+# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7, AC-8)
 #   ./70-windows-clones.sh IMAGE_ALIAS [--keep]    makes two temporary clones without dongles, on the management network
 #   --keep leaves them running, for checks by hand. The next run removes them
 # Run it on mgmt, with LAB_REMOTE=lab: the remote desktop check must come from there.
@@ -19,6 +19,8 @@ remove() { local n; for n in 1 2; do if i info "$R""labval-win$n" >/dev/null 2>&
 project_up; remove
 for n in 1 2; do
   (i init "$R$image" "$R""labval-win$n" --vm --no-profiles -s "$POOL" -n "$net" -c limits.cpu=2 -c limits.memory=4GiB
+   # Clone 1 poses as client 254 of pod 254, so it must set its own address. Clone 2 keeps a random MAC and DHCP.
+   if [ $n = 1 ]; then i config device override "$R""labval-win$n" eth0 hwaddr=02:4c:42:fe:01:fe 2>/dev/null || i config device set "$R""labval-win$n" eth0 hwaddr=02:4c:42:fe:01:fe; fi
    i config device add "$R""labval-win$n" agent disk source=agent:config
    i config device add "$R""labval-win$n" vtpm tpm
    i start "$R""labval-win$n") >/dev/null &
@@ -49,6 +51,10 @@ for n in 1 2; do
   ip="$(incus query "$R/1.0/instances/$vm/state?project=$PROJ" | jq -r '[.network[]?.addresses[]? | select(.family=="inet" and (.address|startswith("10.")))][0].address')"
   check "Clone $n: remote desktop answers from mgmt ($ip)" timeout 5 bash -c "</dev/tcp/$ip/3389"
 done
+address() { ps1 "$1" "\$i=@{InterfaceAlias='Lab-Mgmt';AddressFamily='IPv4'}; (Get-NetIPInterface @i).Dhcp.ToString() + ' ' + (Get-NetIPAddress @i).IPAddress"; }
+a1="$(address labval-win1)"; a2="$(address labval-win2)"; echo "Addresses: $a1, $a2"
+check "Clone 1: static address from its MAC" test "$a1" = "Disabled $(cut -d. -f1,2 <<<"$mgmt").254.254"
+check "Clone 2: DHCP" test "${a2%% *}" = Enabled
 echo "Names: ${names[*]}"; echo "SIDs: ${sids[*]}"
 check "Different names" test -n "${names[0]}" -a "${names[0]}" != "${names[1]}"
 check "Different SIDs" test -n "${sids[0]}" -a "${sids[0]}" != "${sids[1]}"

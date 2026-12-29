@@ -3,25 +3,21 @@
 import argparse
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from lab import certs, config, images, incus, locks, opnsense, tofu, usb
+from lab import certs, config, golden, images, incus, locks, opnsense, tofu, usb
 from lab.errors import LabError
 
 DEFAULT_CONFIG = Path(__file__).parent.parent / "lab-config.yaml"
 
 EXIT_FAILED = 1  # 2 is argparse: bad usage
-EXIT_NOT_BUILT = 3
 EXIT_NO_TIME = 4
 
 RESET_MINUTES = 6
-
-
-def not_built(what: str) -> int:
-    print(f"labctl {what}: not built yet", file=sys.stderr)
-    return EXIT_NOT_BUILT
 
 
 def validate(args: argparse.Namespace) -> int:
@@ -48,6 +44,10 @@ def apply(args: argparse.Namespace) -> int:
     lock = locks.reading() if args.dry_run else locks.whole_lab()
     with lock, tempfile.TemporaryDirectory(prefix="labctl-") as folder:
         names = _images(settings, args)
+        if not args.dry_run:
+            # Before the plan, because it compares with the VMs as they are.
+            for vm in golden.resume([args.pod] if args.pod else config.pod_names(settings)):
+                print(f"{vm}: the last apply did not finish, so its changes are made again")
         config_path, plan_file = args.config.resolve(), Path(folder) / "plan"
         changes = tofu.plan(config_path, plan_file, args.dry_run, names, only, replace)
         for line in tofu.summary(changes) or ["OpenTofu: nothing to change."]:
@@ -57,18 +57,26 @@ def apply(args: argparse.Namespace) -> int:
             print("These VMs, and everything on them, will be deleted or replaced:")
             print("\n".join(f"  {vm}" for vm in lost))
         if args.dry_run:
-            _firewalls(settings, args)
+            _pods(settings, args)
             print("Dry run: nothing was changed.")
         elif lost and not args.confirm:
             raise LabError("stopped, nothing was changed. To go ahead, run the same command with --confirm")
         else:
-            tofu.apply(config_path, plan_file, names)
-            _firewalls(settings, args)
+            changed = [golden.Vm(pod, name) for pod, name in tofu.changed_vms(changes)]
+            for vm in changed:
+                golden.begin(vm)
+            try:
+                tofu.apply(config_path, plan_file, names)
+            except LabError:
+                for vm in changed:
+                    vm.start()  # In its clean state. The next apply makes the change again
+                raise
+            _pods(settings, args)
     return 0
 
 
-def _firewalls(settings: config.Config, args: argparse.Namespace) -> None:
-    """Configures every firewall. One that fails does not stop the others."""
+def _pods(settings: config.Config, args: argparse.Namespace) -> None:
+    """Configures every firewall, and saves the clean state of what is new or changed. One failure stops no other."""
     prefix, problems = settings["lab"]["project_prefix"], []
     vms = incus.get("/1.0/instances?recursion=1&all-projects=true")
     made = {vm["project"]: vm["status"] for vm in vms if vm["name"] == "opnsense"}
@@ -82,13 +90,24 @@ def _firewalls(settings: config.Config, args: argparse.Namespace) -> None:
         if args.dry_run and made[name] != "Running":
             print(f"{name}: the firewall is off, so its settings were not compared")
             continue
+        base = args.config.resolve().parent
         try:
-            changes = opnsense.configure(settings, pod, args.config.resolve().parent, args.dry_run)
+            if args.dry_run:
+                changes = opnsense.configure(settings, pod, base, dry_run=True)
+            else:
+                changes = golden.firewall(settings, pod, base)
+            for change in changes or ["nothing to change"]:
+                print(f"{name}: firewall {change}")
         except LabError as error:
             problems += [f"{name}: {problem}" for problem in error.problems]
+        if args.dry_run:
             continue
-        for change in changes or ["nothing to change"]:
-            print(f"{name}: firewall {change}")
+        for client in settings["pod_template"]["clients"]:
+            try:
+                if golden.client(settings, pod, client):
+                    print(f"{name}: {client['name']} clean state saved")
+            except LabError as error:
+                problems += error.problems
     if problems:
         raise LabError(*problems)
 
@@ -118,16 +137,32 @@ def reset(args: argparse.Namespace) -> int:
     # No file or server checks: a missing ISO must not stop a pod from being cleaned.
     settings = config.load(args.config)
     pods = config.pod_names(settings) if args.all else [_known_pod(settings, args.pod)]
-    result = 0
-    for pod in pods:
-        with locks.one_pod(pod):
-            # Checked after waiting, when the reset would really start.
-            if args.by and args.by - datetime.now(UTC) < timedelta(minutes=RESET_MINUTES):
-                print(f"{pod}: not reset, under {RESET_MINUTES} minutes left", file=sys.stderr)
-                result = result or EXIT_NO_TIME
-            else:
-                result = not_built(f"reset {pod}")
-    return result
+    with ThreadPoolExecutor(len(pods)) as pool:
+        results = list(pool.map(lambda pod: _reset(settings, pod, args.by), pods))
+    return EXIT_FAILED if EXIT_FAILED in results else max(results)
+
+
+def _reset(settings: config.Config, pod: str, by: datetime | None) -> int:
+    try:
+        # The shared lock keeps `apply` away until the pod is ready. The pod's own ends earlier, for the watchdog.
+        with locks.reading():
+            with locks.one_pod(pod):
+                # Checked after waiting, when the reset would really start.
+                if by and by - datetime.now(UTC) < timedelta(minutes=RESET_MINUTES):
+                    print(f"{pod}: not reset, under {RESET_MINUTES} minutes left", file=sys.stderr)
+                    return EXIT_NO_TIME
+                start = time.monotonic()
+                unfinished = golden.reset(settings, pod)
+                print(f"{pod}: clean and restarted after {time.monotonic() - start:.0f} s", flush=True)
+            for vm in unfinished:
+                print(f"{vm}: clean, but its last change is missing. Run labctl apply again", file=sys.stderr)
+            golden.wait_until_ready(settings, pod)
+            print(f"{pod}: ready after {time.monotonic() - start:.0f} s", flush=True)
+    except LabError as error:
+        for problem in error.problems:
+            print(f"Error: {problem}", file=sys.stderr)
+        return EXIT_FAILED
+    return 0
 
 
 def _known_pod(settings: config.Config, pod: str) -> str:

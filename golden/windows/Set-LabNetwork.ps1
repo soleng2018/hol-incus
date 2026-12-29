@@ -19,6 +19,21 @@ if ($nic.Count -ne 1) { throw "Expected exactly one VirtIO NIC, found $($nic.Cou
 $nic = $nic[0]
 if ($nic.Name -ne $MgmtAlias) { Rename-NetAdapter -Name $nic.Name -NewName $MgmtAlias }
 
+# Clients of a pod carry their address in the MAC: 02:4c:42:<pod>:01:<number> (spec 0006). Any other VM keeps DHCP.
+if ($nic.MacAddress -match '^02-4C-42-([0-9A-F]{2})-01-([0-9A-F]{2})$') {
+    $numbers = $Matches[1, 2] | ForEach-Object { [Convert]::ToInt32($_, 16) }
+    $address = (@($MgmtHost.Split('.')[0, 1]) + $numbers) -join '.'
+    $ip = @{ InterfaceIndex = $nic.ifIndex; AddressFamily = 'IPv4' }
+    $now = @(Get-NetIPAddress @ip -ErrorAction SilentlyContinue)
+    if ((Get-NetIPInterface @ip).Dhcp -ne 'Disabled' -or $now.Count -ne 1 -or
+        $now[0].IPAddress -ne $address -or $now[0].PrefixLength -ne 16) {
+        Set-NetIPInterface @ip -Dhcp Disabled
+        $now | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+        New-NetIPAddress @ip -IPAddress $address -PrefixLength 16 | Out-Null
+    }
+    Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ResetServerAddresses
+}
+
 # Never accept a default route here, and lose every metric comparison.
 Set-NetIPInterface -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 `
     -IgnoreDefaultRoutes Enabled -AutomaticMetric Disabled -InterfaceMetric 9000

@@ -133,7 +133,7 @@ All are direction `in`, quick, state type `sloppy`, because ECMP and hairpinned 
 3. [ ] RADIUS, certificates, segments and users, satisfies **AC-4**, **AC-5**, **AC-13**, **AC-14**
 4. [ ] Outbound NAT, aliases, the three rule layers and the student account, satisfies **AC-8**, **AC-9**
 5. [ ] Impairment pipe and one shaper rule per uplink, satisfies **AC-6**, **AC-7**
-6. [ ] Live comparison, reload only what changed, refresh `golden`, satisfies **AC-10**
+6. [x] Live comparison, reload only what changed, refresh `golden`, satisfies **AC-10**
 
 ## Consequences
 

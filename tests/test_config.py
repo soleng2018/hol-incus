@@ -91,6 +91,7 @@ BAD = {
         "nile_infra_subnets[0]: still a placeholder",
     ),
     "unused section": (lambda c: c["cloudflare"].update(zone_id="REPLACE"), "comment out the whole section"),
+    "linux": (lambda c: clients(c)[0].update(os="linux"), "Linux clients are not supported yet"),
     "macos": (lambda c: clients(c)[0].update(os="macos"), "macos is not supported in v1"),
     "too much memory": (lambda c: clients(c)[0].update(memory="99GiB"), "not enough memory"),
     "wrong type": (lambda c: c["pods"][0].update(uplink_vlans="101"), "uplink_vlans: must be of type array"),

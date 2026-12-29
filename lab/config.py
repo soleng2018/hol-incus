@@ -184,6 +184,9 @@ def _client_problems(config: Config) -> Iterator[str]:
         yield f"pod_template.clients: name {name} is used twice"
     if "opnsense" in names:
         yield "pod_template.clients: the name opnsense belongs to the firewall VM"
+    for client in clients:
+        if client["os"] == "linux":
+            yield f"pod_template.clients: {client['name']}: Linux clients are not supported yet"
     for octet in _repeated(client["mgmt_host_octet"] for client in clients):
         yield f"pod_template.clients: mgmt_host_octet {octet} is used twice"
     for pod in config["pods"]:

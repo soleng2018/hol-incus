@@ -58,7 +58,7 @@ See [rationale.md](rationale.md).
 
 1. Use a **remotely managed** tunnel. Configure it through the Cloudflare API; a local `config.yml` would be ignored. `cloudflared` runs with only the token.
 2. **Firewall UI:** public hostname `pod<N>-fw.<base_domain>` to `https://10.250.<N>.1` with `noTLSVerify`, plus an Access application per pod.
-3. **Browser RDP** does not use an `rdp://` ingress rule. Create a tunnel CIDR route for `10.250.0.0/16`, one target per Windows client, a proxied DNS record, and an RDP Access application per pod.
+3. **Browser RDP** does not use an `rdp://` ingress rule. Create a tunnel CIDR route for `10.250.0.0/16`, one target per Windows client at its static address `10.250.<N>.<mgmt_host_octet>` (spec 0006), a proxied DNS record, and an RDP Access application per pod.
 4. **Policies:** each pod's applications allow only `pod_access_groups[<N>]`, through the Authentik identity provider.
 5. **Reset hook** (spec 0011): `reset_hook.hostname` to the local service, behind its own Access application. Its only policy has the action **Service Auth** and includes only the token `reset_hook.access_service_token_id`. Authentik is not involved. Never use the action Bypass: that would remove the check.
 6. **Hostnames** stay one level below the zone. Free Universal SSL does not cover `pod1-fw.lab.example.com`.

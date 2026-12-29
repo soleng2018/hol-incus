@@ -125,7 +125,9 @@ resource "incus_instance" "client" {
   device {
     name = "eth0"
     type = "nic"
+    # Windows works its static address out of this MAC (spec 0005). The server drops traffic from any other address.
     properties = merge(local.guarded, {
+      hwaddr          = format("02:4c:42:%02x:01:%02x", var.id, each.value.octet)
       "ipv4.address"  = cidrhost(var.addresses, each.value.octet)
       "security.acls" = var.acls.client
     })

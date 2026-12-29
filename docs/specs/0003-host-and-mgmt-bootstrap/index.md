@@ -66,6 +66,7 @@ See [rationale.md](rationale.md).
    - `ipv4.address=10.250.0.1/16`, `ipv4.nat=true`, `ipv6.address=none`
    - `ipv4.dhcp.ranges=10.250.255.1-10.250.255.250`, so dynamic leases never collide with pod addresses
    - `raw.dnsmasq` = `dhcp-option=3` and `dhcp-option=6` on separate lines. DHCP clients then receive **no gateway and no DNS**.
+   - DHCP stays on for two short uses: a new firewall until `labctl` gives it its static address (spec 0007), and temporary VMs during builds and tests. Pod clients never use it (spec 0006).
 4. **`mgmt` VM:** 2 NICs. `eth0` on `incusbr0` for Internet and the Incus API; `eth1` on `mgmt-net` with static `10.250.0.2`. No isolation or ACL on `eth1`.
 5. **`mgmt` disk: 60 GiB**, thin-provisioned. Peak use is during a Windows build: OS and tools ~8, Windows ISO ~7, VirtIO ISO ~1, modified WIM files ~15, repacked ISO ~8, plus headroom. After a build it uses about 25 GiB. Golden images live on the IncusOS pool, not here.
 6. **Trust:** create a client certificate, trust it on the server, add the remote and run `incus remote switch`. Without the switch, `incus info` looks for a local daemon.

@@ -15,8 +15,8 @@ _These are recommendations to keep the build orderly. Two things are not optiona
 | 2 | Validation gate | Foundation | in-progress |
 | 3 | Host and mgmt VM bootstrap | Foundation | done |
 | 4 | Config file and labctl | Foundation | in-progress |
-| 5 | Golden image factory | Slice 1 | done |
-| 6 | Pod infrastructure | Slice 1 | done |
+| 5 | Golden image factory | Slice 1 | in-progress |
+| 6 | Pod infrastructure | Slice 1 | in-progress |
 | 7 | Student ready firewall | Slice 1 | in-progress |
 | 8 | USB dongle watchdog | Slice 2 | in-progress |
 | 9 | Golden state and reset | Slice 2 | in-progress |
@@ -73,7 +73,7 @@ Spec [0004](../specs/0004-config-and-labctl/index.md) · code in `lab/`, tests i
 
 ## Slice 1: One working pod
 
-### 5. Golden image factory · done
+### 5. Golden image factory · in-progress
 This builds ready made images for Windows, the OPNsense firewall and Linux, with nobody at the keyboard.
 **Done when:** all images build unattended, and a Windows clone has no route out without its dongle.
 - [x] Design it (spec): `/architect golden image factory`
@@ -81,11 +81,12 @@ This builds ready made images for Windows, the OPNsense firewall and Linux, with
    - [x] Image names from input hashes (AC-5)
    - [x] Certificates and Windows image (AC-1..4, 7)
    - [x] OPNsense and Linux images (AC-1, 6)
-- [x] Verify it: `/check verify golden image factory`
-- [x] Test it: `/test golden image factory`
+   - [x] Windows sets its own static management address (AC-8)
+- [ ] Verify it: `/check verify golden image factory`
+- [ ] Test it: `/test golden image factory`
 Spec [0005](../specs/0005-golden-image-factory/index.md) · code in `lab/images.py`, `lab/certs.py`, `golden/`
 
-### 6. Pod infrastructure · done
+### 6. Pod infrastructure · in-progress
 This creates each student pod: one firewall VM and its client VMs, in their own project.
 **Done when:** pods run, cannot reach each other or the server, and a second `apply` changes nothing.
 - [x] Design it (spec): `/architect pod infrastructure`
@@ -93,8 +94,9 @@ This creates each student pod: one firewall VM and its client VMs, in their own 
    - [x] Pod 1: project, network rules, firewall VM (AC-2..4, 7)
    - [x] Pod 1: clients and USB profiles (AC-1, 5)
    - [x] All pods (AC-6)
-- [x] Verify it: `/check verify pod infrastructure`
-- [x] Test it: `/test pod infrastructure`
+   - [x] Fixed client addresses without DHCP (AC-8)
+- [ ] Verify it: `/check verify pod infrastructure`
+- [ ] Test it: `/test pod infrastructure`
 Spec [0006](../specs/0006-opentofu-infrastructure/index.md) · code in `tofu/`, `lab/tofu.py`
 
 ### 7. Student ready firewall · in-progress · GA
@@ -124,20 +126,20 @@ Each client VM owns one Wi-Fi or Ethernet dongle.
    - [x] Rebind, never the trunk (AC-1, 2, 6, 7)
    - [x] Host reboot and locks (AC-3, 5)
 - [ ] Verify it: `/check verify usb dongle watchdog`
-- [ ] Test it: `/test usb dongle watchdog`
+- [x] Test it: `/test usb dongle watchdog`
 Spec [0008](../specs/0008-usb-watchdog/index.md) · code in `lab/usb.py`, `bootstrap/systemd/`
 
 ### 9. Golden state and reset · in-progress
 Each pod has a saved clean state, taken before any student uses it.
 **Done when:** a used pod is clean and ready within minutes, and config changes survive resets.
 - [x] Design it (spec): `/architect golden state and reset`
-- [ ] Build it: `/develop golden state and reset`
-   - [ ] First clean snapshot (AC-1, 6)
-   - [ ] Reset (AC-1..3)
-   - [ ] Safe refresh (AC-4, 5)
+- [x] Build it: `/develop golden state and reset`
+   - [x] First clean snapshot (AC-1, 6)
+   - [x] Reset (AC-1..3)
+   - [x] Safe refresh (AC-4, 5)
 - [ ] Verify it: `/check verify golden state and reset`
 - [ ] Test it: `/test golden state and reset`
-Spec [0009](../specs/0009-golden-state-reset/index.md) · code (filled by /develop)
+Spec [0009](../specs/0009-golden-state-reset/index.md) · code in `lab/golden.py`
 
 ## Slice 3: Remote students
 
