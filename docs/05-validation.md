@@ -37,6 +37,7 @@ Each script removes what it created. If one is interrupted, run it again: it cle
 | **V30** `30-trunk-vlan.sh` | Do tagged frames reach the switch? | One uplink VLAN in `vlan_tags`, and a peer IP on the switch | Yes, if the test IP is free |
 | **V40** `40-usb-profile-restore.sh` | Does a dongle binding survive a reset? | Nothing | Yes |
 | **V50** `50-wired-dot1x.sh` | Does wired 802.1X work through a USB Ethernet dongle? | Dongle cabled to a Nile 802.1X port, a test user | Only with an unused dongle |
+| **V70** `70-windows-clones.sh` | Do clones of the Windows image differ, come up ready, and have no route out? | The Windows image (spec 0005), 8 GiB free RAM. Run it on `mgmt` | Yes. Uses the project `labbuild` |
 | **V60** below | Do packet loss, relayed DHCP and ECMP work on OPNsense? | About 8 GiB free RAM | Yes |
 
 Examples:

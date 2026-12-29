@@ -1,7 +1,7 @@
 # 0005. Golden image factory
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: Accepted
 
 ## Summary
 
@@ -22,6 +22,7 @@ Covers REQ-05, REQ-06, REQ-11, REQ-12 in `docs/01-requirements.md`.
 - **AC-4**: With a wired dongle attached, the adapter shows the Authentication tab.
 - **AC-5**: Changing any input, even only a password, produces a new image and leaves running VMs alone.
 - **AC-6**: In OPNsense, Delay and Packet loss are both visible on a pipe, and a loss of 2 appears as `plr 0.02`.
+- **AC-7**: On every clone, the lab user has one client certificate with its private key for each RADIUS user marked `client_cert`. No client certificate is a trusted root, and no `.pfx` file is left on the disk.
 
 ## Decision
 
@@ -47,17 +48,28 @@ See [rationale.md](rationale.md).
 | OPNsense build | Release and FreeBSD image | `images.opnsense` |
 | OPNsense build | API key and secret | Generated during the build, stored in `/etc/labctl/secrets/opnsense-<hash>.json` |
 | Publish | Image alias | `<name>-<hash>`, hash of every input listed under Caching |
+| Certificates | CA, server and client certificates | `radius.tls_certs` if given, otherwise generated once and kept in `/etc/labctl/secrets/radius/` |
+| Certificates | Who gets a client certificate | `radius.users` with `client_cert: true` |
+| Certificates | Password of the `.pfx` files | `images.windows.password` |
 | Clone | Computer name | Random, from `clone-unattend.xml` |
 
 **Key invariants**:
 - OPNsense is never updated in place, because an update removes the packet loss patch.
 - No layer of the traffic separation relies on another.
 
-**Security model**: Images contain the lab user's password and the firewall API key. They stay in the server's `default` project and are never exported.
+**Security model**: Images contain the lab user's password and the firewall API key. They stay in the server's `default` project and are never exported. The Windows image also holds the client certificates with their keys, which students can copy. So the CA must be used for this lab only. The CA key and the server key never leave `mgmt` and the firewall.
 
 **Critical test scenarios**: every step in [verify.md](verify.md), each tagged with its AC.
 
 ### Detailed design
+
+### Certificates for 802.1X (before any image)
+The lab tests two sign in methods. **EAP-PEAP**: the client checks the server certificate, then sends a username and password. **EAP-TLS**: both sides show a certificate, and there is no password. Windows needs the CA for both, and a client certificate for EAP-TLS. So the certificates come first, and spec 0007 imports the same files.
+
+1. If `radius.tls_certs` is empty, generate a lab CA and a server certificate with `openssl`. Generate once and reuse: new ones would mean a new Windows image. RSA 2048, 10 years. The server certificate has the usage Server Authentication and the DNS name `radius.<dhcp.domain>`.
+2. For each RADIUS user with `client_cert: true`, make a client certificate from that CA with the usage Client Authentication. **The common name is exactly the username**, because RADIUS looks up the segment by it.
+3. Put the CA certificate (never its key) in `<files_dir>/certs/`, and the client certificates in `<files_dir>/client-certs/<username>.pfx`.
+4. If the user supplies `tls_certs`, there is no CA key to sign with. They then supply the `.pfx` files too, protected with `images.windows.password`. Stop with a clear message if one is missing.
 
 ### Windows (`win11-golden`)
 1. **Repack.** Put a copy of the ISO's `efi/microsoft/boot/efisys_noprompt.bin` at `overlay/efi/microsoft/boot/efisys.bin`. Without this, Setup waits for "press any key".
@@ -66,11 +78,12 @@ See [rationale.md](rationale.md).
 3. **`Autounattend.xml`** installs the configured edition and enters **audit mode**. A provisioning script then:
    - finds the media by looking for a `\LabAssets` folder on every drive. Never assume `D:`.
    - imports `certs/` into `LocalMachine\Root`, runs `pnputil /add-driver drivers\*.inf /subdirs /install`, and copies the rest to `C:\LabTools`
+   - copies `client-certs/` to `C:\LabTools\system`, never into a trusted root store
    - copies `golden/windows/*.ps1` to `C:\LabTools\system` and registers `Set-LabNetwork.ps1` as an at-startup SYSTEM task named `Lab Network`
    - runs the agent's `install.ps1`, and sets `HKLM\SYSTEM\CurrentControlSet\Control\BitLocker\PreventDeviceEncryption=1`
    - turns off sleep, and turns off random hardware addresses for Wi-Fi (the watchdog identifies dongles by MAC)
    - runs `sysprep /generalize /oobe /shutdown /unattend:clone-unattend.xml`
-4. **`clone-unattend.xml`** gives each clone a random computer name, creates the user, enables autologon, skips OOBE and writes `C:\LabTools\system\ready.txt` last.
+4. **`clone-unattend.xml`** gives each clone a random computer name, creates the user, enables autologon, skips OOBE, imports the client certificates at first sign in to the user's own store (`CurrentUser\My`), deletes the `.pfx` files, and writes `C:\LabTools\system\ready.txt` last.
 5. Publish the stopped VM.
 
 ### Traffic separation (required)
@@ -96,15 +109,16 @@ RDP needs no gateway because `mgmt` is on the same subnet. With the dongle down,
 Copy `images:ubuntu/26.04/cloud`.
 
 ### Caching
-Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_dir`, credentials, unattend files, scripts, patch, OPNsense release and distrobuilder commit. OpenTofu references the exact alias, so a new image never replaces running VMs unless `--full-rebuild --confirm` is given.
+Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_dir`, certificates, credentials, unattend files, scripts, patch, OPNsense release and distrobuilder commit. OpenTofu references the exact alias, so a new image never replaces running VMs unless `--full-rebuild --confirm` is given.
 
 ## Build plan
 
-1. [ ] Hashing and alias scheme, satisfies **AC-5**
-2. [ ] Windows: repack, audit mode provisioning, Sysprep, publish, satisfies **AC-1**, **AC-2**
-3. [ ] Windows: `Lab Network` startup task and wired 802.1X service, satisfies **AC-3**, **AC-4**
-4. [ ] OPNsense: bootstrap, plugins, patch, starting config, publish, satisfies **AC-1**, **AC-6**
-5. [ ] Linux: copy the source image, satisfies **AC-1**
+1. [x] Hashing and alias scheme, satisfies **AC-5**
+2. [x] CA, server and client certificates, satisfies **AC-2**, **AC-7**
+3. [x] Windows: repack, audit mode provisioning, Sysprep, publish, satisfies **AC-1**, **AC-2**, **AC-7**
+4. [x] Windows: `Lab Network` startup task and wired 802.1X service, satisfies **AC-3**, **AC-4**
+5. [x] OPNsense: bootstrap, plugins, patch, starting config, publish, satisfies **AC-1**, **AC-6**
+6. [x] Linux: copy the source image, satisfies **AC-1**
 
 ## Consequences
 
@@ -114,3 +128,4 @@ Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_di
 **Negative / tradeoffs**:
 - The distrobuilder options we need are newer than its last release, so we build from source.
 - A new OPNsense release means checking the patch again.
+- Adding or removing a user with `client_cert: true` means a new Windows image.

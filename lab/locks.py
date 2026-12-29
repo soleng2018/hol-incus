@@ -1,0 +1,50 @@
+"""Two levels of locks, so that nothing touches a pod twice at once (spec 0004).
+
+`apply` holds the global lock alone. `reset` shares it with other resets and holds its own pod's lock alone.
+The kernel drops a lock when its process ends, so a crash never leaves one behind.
+"""
+
+import fcntl
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from lab.errors import LabError
+
+LOCK_DIR = Path("/run/labctl")
+
+
+@contextmanager
+def _hold(name: str, mode: int) -> Iterator[None]:
+    path = LOCK_DIR / f"{name}.lock"
+    try:
+        LOCK_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        file = path.open("a")
+    except OSError as error:
+        raise LabError(f"cannot open {path}: {error.strerror}. Run labctl as root on mgmt") from error
+    with file:
+        try:
+            fcntl.flock(file, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Waiting for another labctl command to finish ({name} lock)...", flush=True)
+            fcntl.flock(file, mode)
+        yield
+
+
+@contextmanager
+def whole_lab() -> Iterator[None]:
+    with _hold("global", fcntl.LOCK_EX):
+        yield
+
+
+@contextmanager
+def reading() -> Iterator[None]:
+    """For a dry run: waits for a running `apply`, but never for a reset."""
+    with _hold("global", fcntl.LOCK_SH):
+        yield
+
+
+@contextmanager
+def one_pod(pod: str) -> Iterator[None]:
+    with _hold("global", fcntl.LOCK_SH), _hold(pod, fcntl.LOCK_EX):
+        yield

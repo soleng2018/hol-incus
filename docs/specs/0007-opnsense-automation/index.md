@@ -28,6 +28,8 @@ Covers REQ-03, REQ-04, REQ-12 to REQ-15 in `docs/01-requirements.md`.
 - **AC-10**: Adding users reloads only FreeRADIUS, and they still work after a reset.
 - **AC-11**: On `192.168.18.0/24` the first client gets `.11` and the second gets no lease. On `192.168.19.0/24` both get one.
 - **AC-12**: New OSPF timers in the config bring neighbours back to `Full` with no change on Nile.
+- **AC-13**: With EAP-TLS, `employee` and `contractor` each get their own segment on Wi-Fi and on the wired port, with no password. A certificate from another CA, and a certificate used under another username, are both rejected.
+- **AC-14**: A client that disconnects and reconnects gets the same segment again, with EAP-PEAP and with EAP-TLS.
 
 ## Decision
 
@@ -53,6 +55,7 @@ See [rationale.md](rationale.md).
 | Routing | Addresses and timers | `pod_template.opnsense.uplinks` and `.ospf` |
 | DHCP | Scopes, DNS, domain | `.dhcp`. Lease time stays at the OPNsense default |
 | RADIUS | Users, segments, secret, clients | `.radius` |
+| RADIUS | CA and server certificate | The files made or checked in spec 0005 |
 | Aliases | Names | `NET_` plus the scope's `name` |
 | `NILE_INFRA` | Addresses | Uplink `/30`s plus `nile_infra_subnets`, given by the user |
 | Drift check | Current settings | Live OPNsense API |
@@ -83,7 +86,11 @@ See [rationale.md](rationale.md).
    - FreeRADIUS already ships the Nile dictionary (vendor 58313). Use the attribute name **`Nile-Netseg`**. Do not install `golden/radius/dictionary.nile.reference`. The short name `netseg` fails to load with the shipped dictionary.
    - Create one AVPair object per segment: name `Nile-Netseg`, operator `=`, value `"Employee"` **including the quotes**. Link it to users.
    - Users with `expect: no_segment` (bob) get no AVPair. RADIUS returns Access-Accept without a segment, and Nile refuses the client on a multi-segment SSID or wired port. This is a lab exercise. Do not "fix" it.
-   - Import the EAP certificate through System > Trust. Generate a CA and server certificate if none is supplied, and export the CA to `windows-assets/certs/`.
+   - Import the CA certificate (without its key) and the server certificate from spec 0005 through System > Trust. Never generate them here: Windows already trusts that CA.
+   - **EAP settings:** default type `peap`, "Use own certificates" on with that CA and certificate, lowest TLS version 1.2. This serves both methods: a client set to EAP-TLS asks for it by itself.
+   - **"Check TLS Common-Name" must be on.** Without it, a student with the `contractor` certificate can type `employee` as identity and get that segment.
+   - **"Enable VLAN assignment" must be on**, although no VLAN is assigned. The plugin copies attributes out of the PEAP tunnel only when it is on. Without it, `Nile-Netseg` never reaches Nile.
+   - **Watch for lost segments on reconnect.** The plugin lets clients resume a TLS session for 24 hours, and remembers only the VLAN attribute. A resumed PEAP session skips the inner sign in, so the segment may be missing. If AC-14 fails, add a second small patch to the image that sets `enable = no` under `cache` in the plugin's EAP template.
 
 ### 3. What students find ready-made
 
@@ -123,7 +130,7 @@ All are direction `in`, quick, state type `sloppy`, because ECMP and hairpinned 
 
 1. [ ] Management interface, uplinks, loopbacks, OSPF and ECMP on pod 1, satisfies **AC-1**, **AC-2**, **AC-12**
 2. [ ] DHCP on the loopback, satisfies **AC-3**, **AC-11**
-3. [ ] RADIUS, certificates, segments and users, satisfies **AC-4**, **AC-5**
+3. [ ] RADIUS, certificates, segments and users, satisfies **AC-4**, **AC-5**, **AC-13**, **AC-14**
 4. [ ] Outbound NAT, aliases, the three rule layers and the student account, satisfies **AC-8**, **AC-9**
 5. [ ] Impairment pipe and one shaper rule per uplink, satisfies **AC-6**, **AC-7**
 6. [ ] Live comparison, reload only what changed, refresh `golden`, satisfies **AC-10**

@@ -15,8 +15,8 @@ _These are recommendations to keep the build orderly. Two things are not optiona
 | 2 | Validation gate | Foundation | in-progress |
 | 3 | Host and mgmt VM bootstrap | Foundation | done |
 | 4 | Config file and labctl | Foundation | in-progress |
-| 5 | Golden image factory | Slice 1 | in-progress |
-| 6 | Pod infrastructure | Slice 1 | in-progress |
+| 5 | Golden image factory | Slice 1 | done |
+| 6 | Pod infrastructure | Slice 1 | done |
 | 7 | Student ready firewall | Slice 1 | in-progress |
 | 8 | USB dongle watchdog | Slice 2 | in-progress |
 | 9 | Golden state and reset | Slice 2 | in-progress |
@@ -42,7 +42,7 @@ Before any lab feature is built, a set of small scripts checks the ideas this la
 - [ ] Build it: `/develop validation gate`
    - [x] Checks that need no hardware (AC-1..3)
    - [ ] Trunk and dongle checks, each after your yes (AC-4..6)
-   - [ ] OPNsense checks, after feature 5 (AC-7)
+   - [x] OPNsense checks, after feature 5 (AC-7)
    - [ ] Summary of results (AC-8)
 - [ ] Verify it: `/check verify validation gate`
 Spec [0002](../specs/0002-validation-gate/index.md) · code in `validation/`
@@ -63,39 +63,39 @@ Spec [0003](../specs/0003-host-and-mgmt-bootstrap/index.md) · code `bootstrap/`
 One file describes the whole lab, and one command called labctl applies it.
 **Done when:** bad settings are refused before anything changes, and deletions need a yes.
 - [x] Design it (spec): `/architect config file and labctl`
-- [ ] Build it: `/develop config file and labctl`
-   - [ ] Schema and validation rules (AC-1, 2)
-   - [ ] Commands, dry run and locks (AC-3, 4)
-   - [ ] Deletion guard (AC-5)
+- [x] Build it: `/develop config file and labctl`
+   - [x] Schema and validation rules (AC-1, 2)
+   - [x] Commands, dry run and locks (AC-3, 4)
+   - [x] Deletion guard (AC-5)
 - [ ] Verify it: `/check verify config file and labctl`
-- [ ] Test it: `/test config file and labctl`
-Spec [0004](../specs/0004-config-and-labctl/index.md) · code (filled by /develop)
+- [x] Test it: `/test config file and labctl`
+Spec [0004](../specs/0004-config-and-labctl/index.md) · code in `lab/`, tests in `tests/`
 
 ## Slice 1: One working pod
 
-### 5. Golden image factory · in-progress
+### 5. Golden image factory · done
 This builds ready made images for Windows, the OPNsense firewall and Linux, with nobody at the keyboard.
 **Done when:** all images build unattended, and a Windows clone has no route out without its dongle.
 - [x] Design it (spec): `/architect golden image factory`
-- [ ] Build it: `/develop golden image factory`
-   - [ ] Image names from input hashes (AC-5)
-   - [ ] Windows image (AC-1..4)
-   - [ ] OPNsense and Linux images (AC-1, 6)
-- [ ] Verify it: `/check verify golden image factory`
-- [ ] Test it: `/test golden image factory`
-Spec [0005](../specs/0005-golden-image-factory/index.md) · code (filled by /develop)
+- [x] Build it: `/develop golden image factory`
+   - [x] Image names from input hashes (AC-5)
+   - [x] Certificates and Windows image (AC-1..4, 7)
+   - [x] OPNsense and Linux images (AC-1, 6)
+- [x] Verify it: `/check verify golden image factory`
+- [x] Test it: `/test golden image factory`
+Spec [0005](../specs/0005-golden-image-factory/index.md) · code in `lab/images.py`, `lab/certs.py`, `golden/`
 
-### 6. Pod infrastructure · in-progress
+### 6. Pod infrastructure · done
 This creates each student pod: one firewall VM and its client VMs, in their own project.
 **Done when:** pods run, cannot reach each other or the server, and a second `apply` changes nothing.
 - [x] Design it (spec): `/architect pod infrastructure`
-- [ ] Build it: `/develop pod infrastructure`
-   - [ ] Pod 1: project, network rules, firewall VM (AC-2..4, 7)
-   - [ ] Pod 1: clients and USB profiles (AC-1, 5)
-   - [ ] All pods (AC-6)
-- [ ] Verify it: `/check verify pod infrastructure`
-- [ ] Test it: `/test pod infrastructure`
-Spec [0006](../specs/0006-opentofu-infrastructure/index.md) · code (filled by /develop)
+- [x] Build it: `/develop pod infrastructure`
+   - [x] Pod 1: project, network rules, firewall VM (AC-2..4, 7)
+   - [x] Pod 1: clients and USB profiles (AC-1, 5)
+   - [x] All pods (AC-6)
+- [x] Verify it: `/check verify pod infrastructure`
+- [x] Test it: `/test pod infrastructure`
+Spec [0006](../specs/0006-opentofu-infrastructure/index.md) · code in `tofu/`, `lab/tofu.py`
 
 ### 7. Student ready firewall · in-progress · GA
 Each pod gets a firewall that arrives fully configured.
@@ -103,7 +103,7 @@ Each pod gets a firewall that arrives fully configured.
 - [x] Design it (spec): `/architect student ready firewall`
 - [ ] Build it: `/develop student ready firewall`
    - [ ] Routing and ECMP on pod 1 (AC-1, 2, 12)
-   - [ ] DHCP and RADIUS (AC-3..5, 11)
+   - [ ] DHCP and RADIUS (AC-3..5, 11, 13, 14)
    - [ ] NAT, rule layers, student account (AC-8, 9)
    - [ ] Delay and packet loss (AC-6, 7)
    - [ ] Updates that touch only what changed (AC-10)

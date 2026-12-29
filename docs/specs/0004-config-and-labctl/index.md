@@ -1,7 +1,7 @@
 # 0004. Config file and the labctl command
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -78,10 +78,10 @@ See [rationale.md](rationale.md).
 
 ## Build plan
 
-1. [ ] Schema, cross field checks and one bad config test per rule, satisfies **AC-1**, **AC-2**
-2. [ ] `apply`, `reset`, `status`, `validate` and `usb list` as a skeleton with `--dry-run`, satisfies **AC-3**
-3. [ ] The two lock levels, satisfies **AC-4**
-4. [ ] Plan inspection and `--confirm`, satisfies **AC-5**
+1. [x] Schema, cross field checks and one bad config test per rule, satisfies **AC-1**, **AC-2**
+2. [x] `apply`, `reset`, `status`, `validate` and `usb list` as a skeleton with `--dry-run`, satisfies **AC-3**
+3. [x] The two lock levels, satisfies **AC-4**
+4. [x] Plan inspection and `--confirm`, satisfies **AC-5**
 
 ## Consequences
 

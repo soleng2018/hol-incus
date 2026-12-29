@@ -26,6 +26,8 @@ Students choose a number in a range.
 
 A rule that silently does nothing teaches the wrong lesson, so the layout must make the easy action the correct one.
 
+The EAP settings come from reading the `os-freeradius` 1.10.3 templates and FreeRADIUS 3.2 (`rlm_eap`) on 2026-12-28. They have not been run on a live firewall yet: AC-13 and AC-14 prove them.
+
 ## References
 
 **Project sources**: `docs/02-architecture.md` · `docs/04-lab-guide-firewall.md` · `docs/03-resources-and-mcp.md`

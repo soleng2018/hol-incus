@@ -2,7 +2,7 @@
 
 ## UI / manual
 
-- [ ] (after feature 5) Follow `V60` in `docs/05-validation.md` → every row passes → AC-7
+- [x] (after feature 5) Follow `V60` in `docs/05-validation.md` → every row passes → AC-7
 - [ ] Read the summary given to the user → it separates passed, failed and not run → AC-8
 
 ## Commands

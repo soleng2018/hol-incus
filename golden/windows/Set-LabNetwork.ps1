@@ -41,4 +41,9 @@ Start-Service -Name dot3svc
 Set-Service -Name WlanSvc -StartupType Automatic
 Start-Service -Name WlanSvc
 
+# A random address would hide the dongle from the watchdog, which knows it by its MAC. Off is also the Windows default.
+foreach ($wifi in Get-NetAdapter -Physical | Where-Object { $_.PhysicalMediaType -like '*802.11*' }) {
+    netsh wlan set randomization enabled=no interface="$($wifi.Name)" | Out-Null
+}
+
 Stop-Transcript | Out-Null

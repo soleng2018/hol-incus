@@ -1,7 +1,7 @@
 # 0006. Pod infrastructure with OpenTofu
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: Accepted
 
 ## Summary
 
@@ -67,22 +67,22 @@ See [rationale.md](rationale.md).
    | ACL | Ingress | Egress |
    | :--- | :--- | :--- |
    | `lab-client` | TCP 3389 (Windows) or 22 (Linux) from `10.250.0.2` | none |
-   | `lab-fw` | TCP 443 from `10.250.0.2` | drop `10/8`, `172.16/12`, `192.168/16`; allow the rest |
+   | `lab-fw` | TCP 443 from `10.250.0.2`, TCP 8443 from `10.250.0.1` (the Incus agent, which uses the network on FreeBSD) | drop `10/8`, `172.16/12`, `192.168/16`; allow the rest |
 
    Every pod management NIC also sets `security.port_isolation`, `security.mac_filtering` and `security.ipv4_filtering` to `true`, plus a fixed `ipv4.address`.
 4. **OPNsense VM:** `eth0` on `mgmt-net` (`10.250.<pod>.1`), then `eth1..ethN` as `nictype=bridged, parent=<trunk_nic>, vlan=<uplink_vlan>`. Set `hwaddr` explicitly so `vtnet` order never changes. Do not use MACVLAN: IncusOS turns the NIC into a VLAN-filtering bridge and MACVLAN on top is not expected to receive tagged frames.
 5. **Client VMs:** one NIC only, on `mgmt-net` (`10.250.<pod>.<octet>`). The lab connection is always a USB dongle. `boot.autostart=false`; the watchdog starts them after binding the right dongle.
 6. **USB profile:** create one profile per client, `usb-<client>`, with `lifecycle { ignore_changes = [device] }`. **Only the watchdog edits it.** A device on the instance would be removed by the next `tofu apply` and reverted by every reset.
-7. VMs also get `agent:config`, a `tpm` device (Windows) and `security.secureboot=false` (OPNsense).
+7. Every VM also gets `agent:config`, firewalls included, a `tpm` device (Windows) and `security.secureboot=false` (OPNsense).
 8. Until the watchdog exists (spec 0008), `apply` starts the clients itself.
 
 
 ## Build plan
 
-1. [ ] Projects, root disks and network rules, for pod 1 only, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**
-2. [ ] OPNsense VM with management and uplink NICs, satisfies **AC-7**
-3. [ ] Client VMs and USB profiles, satisfies **AC-1**, **AC-5**
-4. [ ] All pods, keyed by pod ID, satisfies **AC-6**
+1. [x] Projects, root disks and network rules, for pod 1 only, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**
+2. [x] OPNsense VM with management and uplink NICs, satisfies **AC-7**
+3. [x] Client VMs and USB profiles, satisfies **AC-1**, **AC-5**
+4. [x] All pods, keyed by pod ID, satisfies **AC-6**
 
 ## Consequences
 

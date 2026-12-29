@@ -46,7 +46,8 @@ else
 fi
 
 # 3. Management network. DHCP clients get an address, but no gateway and no DNS.
-want=(ipv4.address="$gateway/$prefix" ipv4.nat=true ipv6.address=none
+# Without dns.mode=none, VMs with the same name in two pods could not run at the same time.
+want=(dns.mode=none ipv4.address="$gateway/$prefix" ipv4.nat=true ipv6.address=none
   ipv4.dhcp.ranges="$base.255.1-$base.255.250" raw.dnsmasq=$'dhcp-option=3\ndhcp-option=6')
 if ! incus network show "$R$net" >/dev/null 2>&1; then
   change "create network $net ($subnet)"; run incus network create "$R$net" "${want[@]}"

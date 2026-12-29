@@ -82,7 +82,7 @@ See [rationale.md](rationale.md).
 2. [x] Run `V10` and `V40`, then the `V20` listing. No hardware is touched, satisfies **AC-2**, **AC-3**
 3. [x] Ask, then add the test VLAN to the trunk and run `V30`, satisfies **AC-4**
 4. [ ] Ask, then run `V20` for each dongle model and `V50` for one Ethernet dongle, satisfies **AC-5**, **AC-6**
-5. [ ] Run `V60` once the OPNsense golden image exists (spec 0005), satisfies **AC-7**
+5. [x] Run `V60` once the OPNsense golden image exists (spec 0005), satisfies **AC-7**
 6. [ ] Summarise the results, satisfies **AC-8**
 
 ## Consequences

@@ -17,7 +17,7 @@ mgmt_vm:
   memory: "4GiB"
   disk: "60GiB"                           # Thin-provisioned. See spec 0003 for the breakdown
 
-cloudflare:
+cloudflare:                               # Comment out this whole section until you use remote access (spec 0010)
   account_id: "REPLACE"
   zone_id: "REPLACE"
   api_token: "REPLACE"                    # Tunnel, DNS and Access edit rights
@@ -35,7 +35,7 @@ images:
     iso_path: "./isos/Win11_24H2_x64.iso" # Must contain Pro or Enterprise (Home cannot host RDP)
     edition: "Windows 11 Pro"
     virtio_iso_path: "./isos/virtio-win.iso"
-    files_dir: "./windows-assets"         # certs/ -> Trusted Root, drivers/ -> pnputil, everything else -> C:\LabTools
+    files_dir: "./windows-assets"         # certs/ -> Trusted Root, client-certs/ -> the user's own store, drivers/ -> pnputil, everything else -> C:\LabTools
     root_disk: "64GiB"
     username: "labuser"
     password: "CHANGE_ME_RDP_PASS"
@@ -52,7 +52,7 @@ images:
     name: "linux-golden"
     source_image: "images:ubuntu/26.04/cloud"
 
-reset_hook:                               # Spec 0011: the reservations app calls this when a lab ends
+reset_hook:                               # Spec 0011: the reservations app calls this when a lab ends. Comment out until you use it
   hostname: "lab-hook.example.com"
   signing_secret: "REPLACE"               # Same value as in the reservations app. 16+ characters
   access_service_token_id: "REPLACE"      # ID of the Cloudflare service token the app uses. Never its secret
@@ -94,7 +94,7 @@ pod_template:
       service_ip: "172.16.254.2"          # Loopback on OPNsense. Nile Portal -> external RADIUS server
       shared_secret: "nile123"
       client_cidrs: ["172.16.0.0/16", "192.168.0.0/16"]
-      tls_certs:                          # Leave empty to auto-generate self-signed EAP certs
+      tls_certs:                          # Leave all three empty to generate them. If you supply them, also supply client certificates (spec 0005)
         ca_cert: "./certs/ca.pem"
         server_cert: "./certs/server.crt"
         server_key: "./certs/server.key"
@@ -102,8 +102,8 @@ pod_template:
         - username: "bob"                 # Lab failure scenario: RADIUS accepts him but sends no segment
           password: "hello"
           expect: "no_segment"
-        - { username: "employee",   password: "nilesecure", netseg: "Employee" }     # Exact, case-sensitive segment name
-        - { username: "contractor", password: "nilesecure", netseg: "Contractor" }
+        - { username: "employee",   password: "nilesecure", netseg: "Employee", client_cert: true }   # netseg: exact, case-sensitive segment name. client_cert: can also sign in with EAP-TLS
+        - { username: "contractor", password: "nilesecure", netseg: "Contractor", client_cert: true }
     impairment:
       pipe_name: "LAB_IMPAIR"             # Ships disabled. Students set delay and loss, then enable it
       bandwidth_gbit: 1
