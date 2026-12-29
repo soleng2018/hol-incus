@@ -241,6 +241,7 @@ class Watchdog:
             self._point(client, "")
         if self._try_unknown(client, memory):
             if not self.dry_run:
+                self._mark(memory, "rebinding")  # So that the recovery is logged
                 self._healthy(self._get(client.key), memory)
         elif memory["state"] != "missing":
             why = ". Trying nothing while the trunk adapter is not visible" if self.reading.trunk is None else ""

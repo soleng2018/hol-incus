@@ -181,6 +181,22 @@ def test_replugged_hub_recovers_in_time_without_touching_others(lab, server):
     assert not any(command[1] in ("restart", "start") for command in server.commands)
 
 
+def test_every_recovery_is_logged_with_its_time(lab, server, capsys):
+    """Also for a dongle that had to be found by trying, which never counted as missing."""
+    before = {key: client["changed"] for key, client in usb.load()["clients"].items()}
+    usb_now = "2030-01-01T00:00:00+00:00"
+    replug(server)
+    capsys.readouterr()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(usb, "_now", lambda: usb_now)
+        lab(4)
+    out = capsys.readouterr().out
+    assert out.count("pod1/win-wifi-1: has its own dongle") == 1
+    assert out.count("pod1/win-wired-1: has its own dongle") == 1
+    changed = {key: client["changed"] for key, client in usb.load()["clients"].items()}
+    assert changed == {**before, "pod1/win-wifi-1": usb_now, "pod1/win-wired-1": usb_now}
+
+
 def test_one_bad_reading_is_not_enough(lab, server):
     replug(server)
     lab()
