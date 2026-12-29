@@ -102,13 +102,13 @@ Each pod gets a firewall that arrives fully configured.
 **Done when:** the student lab guide works from start to finish, and a student cannot take the pod offline.
 - [x] Design it (spec): `/architect student ready firewall`
 - [ ] Build it: `/develop student ready firewall`
-   - [ ] Routing and ECMP on pod 1 (AC-1, 2, 12)
-   - [ ] DHCP and RADIUS (AC-3..5, 11, 13, 14)
-   - [ ] NAT, rule layers, student account (AC-8, 9)
-   - [ ] Delay and packet loss (AC-6, 7)
+   - [x] Routing and ECMP on pod 1 (AC-1, 2, 12)
+   - [x] DHCP and RADIUS (AC-3..5, 11, 13, 14)
+   - [x] NAT, rule layers, student account (AC-8, 9)
+   - [x] Delay and packet loss (AC-6, 7)
    - [ ] Updates that touch only what changed (AC-10)
 - [ ] Verify it: `/check verify student ready firewall`
-- [ ] Test it: `/test student ready firewall`
+- [x] Test it: `/test student ready firewall`
 - [ ] Review it: `/check review student ready firewall`
 - [ ] Document it: `/document student ready firewall`
 Spec [0007](../specs/0007-opnsense-automation/index.md) · code (filled by /develop)
@@ -119,10 +119,10 @@ Spec [0007](../specs/0007-opnsense-automation/index.md) · code (filled by /deve
 Each client VM owns one Wi-Fi or Ethernet dongle.
 **Done when:** a replugged, swapped or rebooted dongle returns to its own VM without help.
 - [x] Design it (spec): `/architect usb dongle watchdog`
-- [ ] Build it: `/develop usb dongle watchdog`
-   - [ ] Detect and report only (AC-4)
-   - [ ] Rebind, never the trunk (AC-1, 2, 6, 7)
-   - [ ] Host reboot and locks (AC-3, 5)
+- [x] Build it: `/develop usb dongle watchdog`
+   - [x] Detect and report only (AC-4)
+   - [x] Rebind, never the trunk (AC-1, 2, 6, 7)
+   - [x] Host reboot and locks (AC-3, 5)
 - [ ] Verify it: `/check verify usb dongle watchdog`
 - [ ] Test it: `/test usb dongle watchdog`
 Spec [0008](../specs/0008-usb-watchdog/index.md) · code in `lab/usb.py`, `bootstrap/systemd/`

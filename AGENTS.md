@@ -26,6 +26,10 @@ tofu -chdir=tofu validate
 cd validation && ./00-detect.sh     # needs LAB_REMOTE
 bootstrap/host-setup.sh --dry-run   # prepares the server and mgmt. Needs LAB_REMOTE. A real run asks first
 bootstrap/push.sh                   # copies the code to mgmt:/opt/lab. Run after every change
+bootstrap/push.sh --watchdog        # also switches the USB watchdog on. It attaches dongles by itself. Ask first
+bootstrap/open-firewall.py          # opens pod N's firewall page on https://localhost:844N. Needs LAB_REMOTE
+./labctl usb list                   # on mgmt: which client has its own dongle
+./labctl usb check --dry-run        # on mgmt: what the watchdog would do
 ```
 
 ## Git
@@ -86,6 +90,7 @@ bootstrap/push.sh                   # copies the code to mgmt:/opt/lab. Run afte
 | Shaper rules are repeated per uplink | A rule on the group never matches (spec 0007) |
 | The trunk adapter is not in `usb_macs` | It carries every pod's uplinks and must never go to a VM (spec 0008) |
 | USB devices live on profiles | Instance devices are reverted by resets (spec 0008) |
+| `mgmt-net` has `dns.mode=none` | Otherwise VMs with the same name in two pods cannot run together (`bootstrap/host-setup.sh`) |
 | Kea uses UDP sockets | Raw sockets lose relayed requests to the loopback (spec 0007) |
 | RADIUS attribute is `Nile-Netseg` | Name in FreeRADIUS's built-in dictionary (spec 0007) |
 

@@ -1,7 +1,7 @@
 # 0008. USB dongle watchdog
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

@@ -1,7 +1,7 @@
 # 0007. Student ready OPNsense firewall
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
