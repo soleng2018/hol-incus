@@ -11,7 +11,7 @@
 - [x] (after feature 9) `reset`, then read the address again → unchanged, remote desktop answers → AC-8
 - [x] On a client, change the management address by hand, then restart it → the right address is back → AC-8
 - [x] From `mgmt`, open TCP 3389 on clients in pod 1 and pod 2 → opens (this control proves the listeners work) → AC-1
-- [x] From a pod 1 client, open TCP 3389 on a pod 2 client. Do not use ping, Windows drops it anyway → blocked → AC-2
+- [x] From a pod 1 client, open TCP 3389 on a pod 2 client. Do not use ping, only TCP proves it → blocked → AC-2
 - [x] From any pod VM, open TCP 8443 on `10.250.0.1` and the host IP → blocked → AC-3
 - [x] `apply` twice, then again after editing one `usb-<client>` profile by hand, as the watchdog will → zero changes each time → AC-5
 - [x] Add a pod and `apply` → only the new pod is created → AC-6

@@ -50,6 +50,12 @@ New-NetFirewallRule -Name 'Lab-RDP-In' -DisplayName 'Lab: RDP from management' -
     -Protocol TCP -LocalPort 3389 -InterfaceAlias $MgmtAlias -RemoteAddress $MgmtHost `
     -Profile Any -Action Allow | Out-Null
 
+# Clients answer ping, or the lab guide's exercises would fail in Windows instead of in the pod's firewall.
+# On the management NIC the server drops ping anyway (spec 0006).
+Get-NetFirewallRule -Name 'Lab-Ping-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -Name 'Lab-Ping-In' -DisplayName 'Lab: ping' -Direction Inbound `
+    -Protocol ICMPv4 -IcmpType 8 -Profile Any -Action Allow | Out-Null
+
 # Needed for wired 802.1X: without this service the NIC has no Authentication tab.
 Set-Service -Name dot3svc -StartupType Automatic
 Start-Service -Name dot3svc

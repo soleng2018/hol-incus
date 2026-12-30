@@ -5,14 +5,14 @@
 
 ## Summary
 
-Each pod gets a firewall that arrives fully configured. It handles routing to the Nile switches, DHCP, sign in for 802.1X, and Internet access. Students only change a few things in the web page, such as delay, packet loss and simple rules.
+Each pod gets a firewall that arrives fully configured. It handles routing to the Nile switches, DHCP, sign in for 802.1X, and Internet access. Clients reach the Internet, DNS, DHCP and RADIUS, but not each other. Students open traffic between clients themselves, and change a few other things in the web page, such as delay and packet loss.
 
 ## Requirements
 
 Covers REQ-03, REQ-04, REQ-12 to REQ-15 in `docs/01-requirements.md`.
 
 **User stories**:
-- As a student, I want to add delay, loss or a block rule in a few clicks so that I can study the effect, not the setup.
+- As a student, I want to add delay, loss, an allow rule or a block rule in a few clicks so that I can study the effect, not the setup.
 - As the lab owner, I want student mistakes contained so that the pod stays online in the Nile Portal.
 
 **Acceptance criteria**:
@@ -21,15 +21,17 @@ Covers REQ-03, REQ-04, REQ-12 to REQ-15 in `docs/01-requirements.md`.
 - **AC-3**: A relayed DHCP request works over each uplink on its own.
 - **AC-4**: `employee` gets the right segment on Wi-Fi and on the wired port. A wrong password is rejected.
 - **AC-5**: `bob` is accepted by RADIUS without a segment, and Nile refuses him. This is intended.
-- **AC-6**: With 100 ms delay on `LAB_IMPAIR`, client to client ping rises by about 200 ms and Internet ping by about 100 ms.
+- **AC-6**: With 100 ms delay on `LAB_IMPAIR`, client to client ping rises by about 200 ms and Internet ping by about 100 ms. Client to client ping needs the student's allow rule from AC-16.
 - **AC-7**: With 10% loss, 500 Internet pings lose 6 to 14%. Loss returns to zero when the pipe is disabled.
 - **AC-8**: Every step of `docs/04-lab-guide-firewall.md` works as `student`, and other pages are refused.
-- **AC-9**: A block everything rule on `SWITCH_ECMP` stops client traffic but not DHCP, RADIUS, OSPF or Nile's own traffic.
+- **AC-9**: A block everything rule on `SWITCH_ECMP` stops client traffic but not DHCP, DNS, RADIUS, OSPF or Nile's own traffic.
 - **AC-10**: Adding users reloads only FreeRADIUS, and they still work after a reset.
 - **AC-11**: On `192.168.18.0/24` the first client gets `.11` and the second gets no lease. On `192.168.19.0/24` both get one.
 - **AC-12**: New OSPF timers in the config bring neighbours back to `Full` with no change on Nile.
 - **AC-13**: With EAP-TLS, `employee` and `contractor` each get their own segment on Wi-Fi and on the wired port, with no password. A certificate from another CA, and a certificate used under another username, are both rejected.
 - **AC-14**: A client that disconnects and reconnects gets the same segment again, with EAP-PEAP and with EAP-TLS.
+- **AC-15**: On a clean pod, a client reaches the Internet and DNS from every subnet. It reaches no other client, neither in its own subnet nor in another one, and no other private address behind the firewall. Live View shows the blocked packets.
+- **AC-16**: After a student allows `NET_SEG19` to `NET_SEG19` on `SWITCH_ECMP`, clients inside `192.168.19.0/24` reach each other in both directions. Traffic to other subnets stays blocked. A reset removes the rule.
 
 ## Decision
 
@@ -53,6 +55,8 @@ See [rationale.md](rationale.md).
 |---|---|---|
 | API calls | Key and secret | `/etc/labctl/secrets/opnsense-<hash>.json` (spec 0005) |
 | Routing | Addresses and timers | `pod_template.opnsense.uplinks` and `.ospf` |
+| Internet rule | What counts as private | `LAB_PRIVATE`: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` |
+| DNS rule | `HOST_DNS` | `.dhcp.dns`, the servers that clients get by DHCP |
 | DHCP | Scopes, DNS, domain | `.dhcp`. Lease time stays at the OPNsense default |
 | RADIUS | Users, segments, secret, clients | `.radius` |
 | RADIUS | CA and server certificate | The files made or checked in spec 0005 |
@@ -62,6 +66,7 @@ See [rationale.md](rationale.md).
 
 **Key invariants**:
 - Nile's own traffic is never blocked, delayed or dropped by a student setting.
+- Traffic between clients passes only when a student rule allows it.
 - The one address scope and `bob` are never repaired or reported as faults.
 - Generated OPNsense files are never written directly.
 
@@ -97,24 +102,26 @@ See [rationale.md](rationale.md).
 | Item | Value |
 | :--- | :--- |
 | Interface group | `SWITCH_ECMP`: all uplinks. Firewall rules go here once, not per uplink |
-| Aliases | `NET_<name>` for each DHCP subnet, `NET_LAB` (all), `HOST_DHCP`, `HOST_RADIUS`, `NILE_INFRA` (uplink `/30`s plus `nile_infra_subnets`) |
+| Aliases | `NET_<name>` for each DHCP subnet, `NET_LAB` (all), `HOST_DHCP`, `HOST_DNS`, `HOST_RADIUS`, `LAB_PRIVATE`, `NILE_INFRA` (uplink `/30`s plus `nile_infra_subnets`) |
 | Pipe | `LAB_IMPAIR`: 1 Gbit/s, no delay, no loss, **disabled** |
 | Shaper rules | One per uplink, direction `in`, source **not** `NILE_INFRA`, target `LAB_IMPAIR`, enabled. They do nothing until the pipe is enabled |
 | Student login | Pages: Aliases, Rules, Shaper, Shaper status, States, Live View, Packet Capture |
 
 **Shaper rules must be per uplink.** The shaper (`ipfw`) matches real interface names, so a rule on `SWITCH_ECMP` is accepted and never matches. This is why the rules ship ready-made and students only edit the pipe.
 
-**Firewall rules come in three layers.** OPNsense evaluates floating, then group, then interface rules, and the first match wins. This keeps student rules effective without touching sequence numbers. A new rule is added last in its layer, so if the default allow were in the same layer, a student's block rule would never match.
+**Firewall rules come in three layers.** OPNsense evaluates floating, then group, then interface rules, and the first match wins. This keeps student rules effective without touching sequence numbers. A new rule is added last in its layer, so if the Internet rule were in the same layer, a student's block rule would never match.
 
 | Layer | Contents | Who edits it |
 | :--- | :--- | :--- |
-| Floating (all uplinks selected; with a single uplink, use "any interface except management", because one interface makes it an interface rule) | `LAB-CORE:` allow OSPF; UDP 67 to `HOST_DHCP`; UDP 1812-1813 to `HOST_RADIUS`; `NILE_INFRA` to any | Nobody |
+| Floating (all uplinks selected; with a single uplink, use "any interface except management", because one interface makes it an interface rule) | `LAB-CORE:` allow OSPF; UDP 67 to `HOST_DHCP`; TCP and UDP 53 to `HOST_DNS`; UDP 1812-1813 to `HOST_RADIUS`; `NILE_INFRA` to any | Nobody |
 | Group `SWITCH_ECMP` | Empty at the start | **Students** |
-| Interface (one per uplink) | `LAB-CORE:` allow any to any | Nobody |
+| Interface (one per uplink) | `LAB-CORE:` allow any to **not** `LAB_PRIVATE` (the Internet) | Nobody |
 
 All are direction `in`, quick, state type `sloppy`, because ECMP and hairpinned traffic can be asymmetric. OPNsense cannot lock single rules, so "Nobody" is by convention and a reset restores them.
 
-**Nile's own traffic must always pass.** The switches and APs reach the Nile cloud through this firewall, and Nile's DHCP service is in the cloud too, over a tunnel straight from the switch. If a student's block rule or packet loss hit that traffic, the whole pod would go offline in the Nile Portal. Hence the `NILE_INFRA` rule and the shaper exclusion. The default rule allows any source, because segments on Nile's DHCP use subnets this firewall does not know. Outbound NAT likewise covers every private source arriving on an uplink.
+**Clients cannot reach each other until a student allows it.** Nile sends all client traffic to the firewall, also between two clients in one subnet such as `192.168.19.10` and `192.168.19.20`. No rule allows a private destination, so OPNsense's own default deny drops it and logs it. No block rule is added: a missing permission is what the student has to find and fix. This also keeps clients away from the management network.
+
+**Nile's own traffic must always pass.** The switches and APs reach the Nile cloud through this firewall, and Nile's DHCP service is in the cloud too, over a tunnel straight from the switch. If a student's block rule or packet loss hit that traffic, the whole pod would go offline in the Nile Portal. Hence the `NILE_INFRA` rule and the shaper exclusion. The Internet rule accepts any source, because segments on Nile's DHCP use subnets this firewall does not know. Outbound NAT likewise covers every private source arriving on an uplink.
 
 ### 4. Diff-only updates
 1. Read the **live** configuration through the API and compare it. Never trust a hash stored on `mgmt`: a reset rolls OPNsense back and the stored hash would be wrong.
@@ -133,7 +140,8 @@ All are direction `in`, quick, state type `sloppy`, because ECMP and hairpinned 
 3. [ ] RADIUS, certificates, segments and users, satisfies **AC-4**, **AC-5**, **AC-13**, **AC-14**
 4. [ ] Outbound NAT, aliases, the three rule layers and the student account, satisfies **AC-8**, **AC-9**
 5. [ ] Impairment pipe and one shaper rule per uplink, satisfies **AC-6**, **AC-7**
-6. [x] Live comparison, reload only what changed, refresh `golden`, satisfies **AC-10**
+6. [x] Internet only rule and the DNS rule instead of allow everything, lab guide in the new order, satisfies **AC-15**, **AC-16**
+7. [x] Live comparison, reload only what changed, refresh `golden`, satisfies **AC-10**
 
 ## Consequences
 
@@ -141,9 +149,12 @@ All are direction `in`, quick, state type `sloppy`, because ECMP and hairpinned 
 - A student can break only what a reset repairs.
 
 **Negative / tradeoffs**:
+- Anything between clients, such as a ping or a file share, fails until the student adds the allow rule. That is the exercise.
+- A student's block rule must sit above their own allow rule, or it never matches.
 - A cable pull behind the distribution switch is noticed only after the dead interval.
 - OPNsense cannot lock single rules, so students can edit the fixed ones. A reset repairs that.
 
 ## Follow-up
 
+- [ ] In every pod's Nile Portal, the segment `Employee` must use `192.168.19.0/24`, or the exercise of AC-16 does not work there. In the test lab on 2026-12-30: Pod 1 yes (`employee` got `192.168.19.61`, `contractor` got `192.168.20.60`), Pod 2 no (`192.168.12.x` and `192.168.11.x`).
 - [ ] The user types `nile_infra_subnets` into `lab-config.yaml`.

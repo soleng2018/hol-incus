@@ -440,6 +440,7 @@ def _rules(firewall: Firewall, config: Config, ports: dict[str, str]) -> None:
         *((f"NET_{scope['name']}", "network", [str(ip_network(scope["subnet"]))]) for scope in scopes),
         ("NET_LAB", "network", [str(ip_network(scope["subnet"])) for scope in scopes]),
         ("HOST_DHCP", "host", [settings["dhcp"]["service_ip"]]),
+        ("HOST_DNS", "host", settings["dhcp"]["dns"]),
         ("HOST_RADIUS", "host", [settings["radius"]["service_ip"]]),
         ("NILE_INFRA", "network", _nile_infra(config)),
         ("LAB_PRIVATE", "network", PRIVATE),
@@ -462,6 +463,12 @@ def _rules(firewall: Firewall, config: Config, ports: dict[str, str]) -> None:
         {"description": f"{CORE} OSPF", "protocol": "OSPF"},
         {"description": f"{CORE} DHCP", "protocol": "UDP", "destination_net": "HOST_DHCP", "destination_port": "67"},
         {
+            "description": f"{CORE} DNS",
+            "protocol": "TCP/UDP",
+            "destination_net": "HOST_DNS",
+            "destination_port": "53",
+        },
+        {
             "description": f"{CORE} RADIUS",
             "protocol": "UDP",
             "destination_net": "HOST_RADIUS",
@@ -470,10 +477,9 @@ def _rules(firewall: Firewall, config: Config, ports: dict[str, str]) -> None:
         {"description": f"{CORE} Nile's own traffic", "source_net": "NILE_INFRA"},
     ]
     rules = [{**common, **floating, "sequence": str(10 + index), **rule} for index, rule in enumerate(rules)]
-    rules += [
-        {**common, "interface": port, "sequence": "900", "description": f"{CORE} allow everything else, {port}"}
-        for port in uplinks
-    ]
+    # Nothing allows a private destination, so clients cannot reach each other until a student allows it.
+    internet = {"destination_net": "LAB_PRIVATE", "destination_not": "1", "sequence": "900"}
+    rules += [{**common, **internet, "interface": port, "description": f"{CORE} Internet, {port}"} for port in uplinks]
     changed = firewall.items("firewall/filter", item_names("rule"), "rule", "description", rules, "rule", **ours)
     # Every private source, because segments on Nile's own DHCP use subnets that this firewall does not know.
     nat = {"enabled": "1", "interface": "lan", "ipprotocol": "inet", "protocol": "any", "source_net": "LAB_PRIVATE"}

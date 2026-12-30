@@ -24,10 +24,12 @@
 - [x] `Test-LabNetwork.ps1` on two clones without dongles → PASS, no route to `8.8.8.8` → AC-3
 - [x] (after feature 6) Change the RDP password, then `apply --dry-run` → a new image is reported, running VMs are not replaced → AC-5
 - [x] `dnctl pipe show` after setting loss 2 → shows `plr 0.02` → AC-6
+- [x] `V70` on the new image → both clones answer ping → AC-10
+- [x] (after feature 6) From `mgmt`, ping a pod's client on its management address → no answer, while its remote desktop port answers (control) → AC-10
 
 ## Acceptance-criteria coverage
 
-AC-1 command · AC-2 manual · AC-3 command · AC-4 manual · AC-5 command · AC-6 manual · AC-7 manual · AC-8 command · AC-9 manual and command
+AC-1 command · AC-2 manual · AC-3 command · AC-4 manual · AC-5 command · AC-6 manual · AC-7 manual · AC-8 command · AC-9 manual and command · AC-10 command
 
 ## Also run now
 

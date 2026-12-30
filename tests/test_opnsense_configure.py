@@ -126,7 +126,8 @@ def test_dry_run_on_a_new_firewall_writes_nothing(lab, firewall):
 def test_dry_run_on_a_configured_firewall_names_the_change_only(lab, firewall):
     lab()
     lab.template["dhcp"]["dns"] = ["9.9.9.9"]
-    assert lab(dry_run=True) == [f"DHCP scope 192.168.{net}.0/24: changed" for net in (18, 19, 20)]
+    scopes = [f"DHCP scope 192.168.{net}.0/24: changed" for net in (18, 19, 20)]
+    assert lab(dry_run=True) == ["alias HOST_DNS: changed", *scopes]
     assert firewall.writes == [] and firewall.reloads == []
 
 
@@ -243,11 +244,36 @@ def test_students_cannot_block_what_keeps_the_pod_online(lab, firewall):
     """covers: 0007 AC-9. Floating rules on several uplinks are matched before the group that students use."""
     lab()
     rules = firewall.rows("firewall/filter", "rule")
-    names = ["OSPF", "DHCP", "RADIUS", "Nile's own traffic"]
+    names = ["OSPF", "DHCP", "DNS", "RADIUS", "Nile's own traffic"]
     first = [rules[f"LAB-CORE: {name}"] for name in names]
     assert all(rule["action"] == "pass" and rule["quick"] == "1" for rule in first)
     assert all(rule["interface"] == "opt1,opt2" for rule in first)
     assert not any("SWITCH_ECMP" in rule["interface"] for rule in rules.values())
+
+
+def test_clients_reach_the_internet_but_not_each_other(lab, firewall):
+    """covers: 0007 AC-15"""
+    lab()
+    old = {"description": "LAB-CORE: allow everything else, opt1", "action": "pass", "interface": "opt1"}
+    firewall.lists["firewall/filter", "rule"]["old"] = old
+    assert "rule LAB-CORE: allow everything else, opt1: removed" in lab()
+    rules = firewall.rows("firewall/filter", "rule")
+    aliases = firewall.rows("firewall/alias", "item", "name")
+    last = [rules[f"LAB-CORE: Internet, {port}"] for port in ("opt1", "opt2")]
+    assert all((rule["destination_net"], rule["destination_not"]) == ("LAB_PRIVATE", "1") for rule in last)
+    assert aliases["LAB_PRIVATE"]["content"].split() == ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+    # Nothing else may let a client through to a private address.
+    names = {"OSPF", "DHCP", "DNS", "RADIUS", "Nile's own traffic", "Internet, opt1", "Internet, opt2"}
+    assert {name.removeprefix("LAB-CORE: ") for name in rules} == names
+
+
+def test_dns_is_allowed_to_the_servers_that_clients_get(lab, firewall):
+    """covers: 0007 AC-15. A private server would not count as the Internet."""
+    lab.template["dhcp"]["dns"] = ["10.9.9.9", "8.8.8.8"]
+    lab()
+    rule = firewall.rows("firewall/filter", "rule")["LAB-CORE: DNS"]
+    assert (rule["destination_net"], rule["destination_port"], rule["protocol"]) == ("HOST_DNS", "53", "TCP/UDP")
+    assert firewall.rows("firewall/alias", "item", "name")["HOST_DNS"]["content"].split() == ["10.9.9.9", "8.8.8.8"]
 
 
 def test_with_one_uplink_the_protecting_rules_still_float(lab, firewall):

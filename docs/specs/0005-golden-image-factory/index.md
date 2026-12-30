@@ -25,6 +25,7 @@ Covers REQ-05, REQ-06, REQ-11, REQ-12 in `docs/01-requirements.md`.
 - **AC-7**: On every clone, the lab user has one client certificate with its private key for each RADIUS user marked `client_cert`. No client certificate is a trusted root, and no `.pfx` file is left on the disk.
 - **AC-8**: A clone with a lab MAC sets its own static management address at every start, with no gateway and no DNS. A clone with any other MAC keeps using DHCP.
 - **AC-9**: In a remote desktop session on a wired client, the shortcut **Wired sign in** asks for a username and password (EAP-PEAP) or for one of the desktop's client certificates (EAP-TLS), in a window of its own. A right login or certificate ends with the address of that user's segment, a refused one with the reason. No adapter settings and no administrator question are needed.
+- **AC-10**: A Windows client answers ping from another client. On the management network it still does not.
 
 ## Decision
 
@@ -104,6 +105,8 @@ RDP uses the management NIC. **Everything else uses the Wi-Fi or wired dongle.**
 | Windows | Management NIC has a static address, refuses default routes, has metric 9000, no IPv6, no DNS registration. RDP is allowed only there, only from `10.250.0.2` | `Set-LabNetwork.ps1` |
 | Hypervisor | NIC ACL allows only RDP from `mgmt`. A student who adds a gateway by hand still gets nowhere | spec 0006 |
 
+**Ping.** `Set-LabNetwork.ps1` also allows inbound ICMPv4 echo, on every network profile. Windows drops it by default, and then the exercises of the lab guide would fail in Windows although the pod's firewall is right (spec 0007, AC-16). The hypervisor's rules still drop ping on the management network.
+
 **Static address.** At every start, `Set-LabNetwork.ps1` reads the MAC of the management NIC. If it has the form `02:4c:42:<pod>:01:<octet>`, the script:
 - works out the address: `02:4c:42:01:01:0b` with `mgmt_vm_ip` `10.250.0.2` gives `10.250.1.11/16`
 - turns DHCP off on this NIC, removes any other IPv4 address and any DNS server, and sets the address in the persistent store, so it is also part of `golden`
@@ -152,6 +155,7 @@ Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_di
 6. [x] Linux: copy the source image, satisfies **AC-1**
 7. [x] Windows: static management address from the MAC, in `Set-LabNetwork.ps1`, and a check of it in `Test-LabNetwork.ps1`, satisfies **AC-8**
 8. [x] Windows: `Wired-SignIn.ps1`, its task and its shortcut, satisfies **AC-9**
+9. [x] Windows: answer ping, in `Set-LabNetwork.ps1`, satisfies **AC-10**
 
 ## Consequences
 

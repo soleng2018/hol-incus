@@ -11,6 +11,9 @@
 - [ ] Add a block everything rule on `SWITCH_ECMP` → clients blocked, pod stays online in the Nile Portal → AC-9
 - [ ] With no leases held, connect two clients to each scope → one lease on `.18`, two on `.19` → AC-11
 
+- [ ] On a clean pod, from one client: open a web page by name, then ping a client in the same subnet and one in another subnet → the page opens, both pings fail, Live View shows them blocked → AC-15
+- [ ] As `student`, allow `NET_SEG19` to `NET_SEG19` on `SWITCH_ECMP` → clients in `192.168.19.0/24` reach each other both ways by ping and by TCP, another subnet stays blocked. Reset → blocked again → AC-16
+
 ## Commands
 
 - [ ] OSPF neighbours and routes, with one switch and with two → `Full` everywhere, equal next hops on both sides → AC-1
@@ -23,4 +26,4 @@
 
 ## Acceptance-criteria coverage
 
-AC-1 command · AC-2 command · AC-3 command · AC-4 manual · AC-5 manual · AC-6 command · AC-7 command · AC-8 manual · AC-9 manual · AC-10 command · AC-11 manual · AC-12 command · AC-13 manual · AC-14 manual
+AC-1 command · AC-2 command · AC-3 command · AC-4 manual · AC-5 manual · AC-6 command · AC-7 command · AC-8 manual · AC-9 manual · AC-10 command · AC-11 manual · AC-12 command · AC-13 manual · AC-14 manual · AC-15 manual · AC-16 manual

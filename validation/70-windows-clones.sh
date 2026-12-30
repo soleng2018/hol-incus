@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7, AC-8, AC-9)
+# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7, AC-8, AC-9, AC-10)
 #   ./70-windows-clones.sh IMAGE_ALIAS [--keep]    makes two temporary clones without dongles, on the management network
 #   --keep leaves them running, for checks by hand. The next run removes them
 # Run it on mgmt, with LAB_REMOTE=lab: the remote desktop check must come from there.
@@ -54,6 +54,8 @@ for n in 1 2; do
   check "Clone $n: Wired sign in knows the lab CA" test "$(ps1 "$vm" 'Test-Path ("Cert:\LocalMachine\Root\" + (Get-Content C:\LabTools\system\radius-ca.txt -Raw).Trim())')" = True
   ip="$(incus query "$R/1.0/instances/$vm/state?project=$PROJ" | jq -r '[.network[]?.addresses[]? | select(.family=="inet" and (.address|startswith("10.")))][0].address')"
   check "Clone $n: remote desktop answers from mgmt ($ip)" timeout 5 bash -c "</dev/tcp/$ip/3389"
+  # These clones have no lab rules on their network card, so ping from here reaches Windows.
+  check "Clone $n: answers ping" ping -c 2 -W 2 -q "$ip"
 done
 address() { ps1 "$1" "\$i=@{InterfaceAlias='Lab-Mgmt';AddressFamily='IPv4'}; (Get-NetIPInterface @i).Dhcp.ToString() + ' ' + (Get-NetIPAddress @i).IPAddress"; }
 a1="$(address labval-win1)"; a2="$(address labval-win2)"; echo "Addresses: $a1, $a2"

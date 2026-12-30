@@ -17,7 +17,7 @@ Migrate a multi-pod networking hands-on lab (Nile NSB switches, RF-chamber APs, 
 | **REQ-09** | One idempotent CLI for deploy, partial update, dry run and reset. |
 | **REQ-10** | **Wired 802.1X works** from a client VM to a Nile switch port. |
 | **REQ-11** | A Windows client uses its management NIC only for RDP. All other traffic uses its dongle. |
-| **REQ-12** | Students set **delay and packet loss** and add firewall policy in the OPNsense UI. The firewall arrives preconfigured so each takes a few clicks. |
+| **REQ-12** | Students set **delay and packet loss** and add firewall policy in the OPNsense UI. Clients start with Internet, DNS, DHCP and RADIUS only. Traffic between clients, also inside one subnet, is blocked until a student allows it. The firewall arrives preconfigured so each takes a few clicks. |
 | **REQ-13** | User `bob` authenticates but gets no segment, as a deliberate failure scenario. |
 | **REQ-14** | OPNsense provides the external DHCP. (Nile's own DHCP is a cloud service tunnelled from the switch; this project does not build or test it.) The scope `192.168.18.0/24` holds one address on purpose, so the second client fails. `192.168.19.0/24` is a normal scope. |
 | **REQ-15** | OSPF is configured on the firewall only. Nile adopts its timer values. |
