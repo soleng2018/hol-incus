@@ -112,7 +112,7 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 - `state`: `waiting`, `running`, `done`, `failed` or `skipped`. The last three are final.
 - `reason`: `null`, or one of `not_ready` (the pod did not come back), `no_time` (too close to the next student) or `error`.
 
-1. **Service `reset-hook`** on `mgmt`: a small Python systemd service on `127.0.0.1`, published as `https://<reset_hook.hostname>`. Bodies up to 16 KB. Anything not listed above gets `404`.
+1. **Service `reset-hook`** on `mgmt`: a small Python systemd service on `127.0.0.1:8011`, published as `https://<reset_hook.hostname>`. Bodies up to 16 KB. Anything not listed above gets `404`.
 2. **Two locks on the door.** Cloudflare Access lets in only the reservations app's service token, with no Authentik sign in (spec 0010). The service then checks the signature itself, so a mistake in the Cloudflare setup does not open it.
 3. **Verify first:** compare the signature in constant time. Refuse a timestamp more than 5 minutes off. Failure: `401`, nothing else happens.
 4. **Match the pod** by `testbed.domain` against `pods[].testbed_domain`. The app sends calls only for testbeds that an admin switched on, so an unknown domain is a setup mistake and gets `404`.
@@ -124,8 +124,8 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 10. Saved jobs survive a restart of `mgmt`. Never log a secret, a signature or a token.
 
 ### Setup order
-1. Set `testbed_domain` for each pod and deploy `reset-hook`. `labctl apply` creates the Access application and its policy.
-2. In Cloudflare, create a service token named `hol-reservations` and put its ID in `reset_hook.access_service_token_id`. The token's secret goes only into the reservations app, never into this repository.
+1. In Cloudflare, create a service token named `hol-reservations` and put its ID in `reset_hook.access_service_token_id`. The token's secret goes only into the reservations app, never into this repository.
+2. Set `testbed_domain` for each pod and deploy `reset-hook`. `labctl apply` creates the Access application and its policy.
 3. In the app, save the address `https://<reset_hook.hostname>/resets`, the service token and the signing secret. Run its connection check.
 4. Switch lab reset on for one testbed, try it, then switch on the rest.
 

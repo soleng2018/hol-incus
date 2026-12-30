@@ -90,7 +90,31 @@ BAD = {
         lambda c: firewall(c).update(nile_infra_subnets=["REPLACE"]),
         "nile_infra_subnets[0]: still a placeholder",
     ),
-    "unused section": (lambda c: c["cloudflare"].update(zone_id="REPLACE"), "comment out the whole section"),
+    "unused section": (lambda c: c["cloudflare"].update(api_token="REPLACE"), "comment out the whole section"),  # noqa: S106
+    "pod without group": (
+        lambda c: c["cloudflare"]["pod_access_groups"].pop(2),
+        "cloudflare.pod_access_groups: has no entry for pod 2",
+    ),
+    "group without pod": (
+        lambda c: c["cloudflare"]["pod_access_groups"].update({9: ["x"]}),
+        "lists 9, which is not a pod",
+    ),
+    "group of two pods": (
+        lambda c: c["cloudflare"]["pod_access_groups"].update({2: ["pod2-students", "pod1-students"]}),
+        "group pod1-students is listed for more than one pod",
+    ),
+    "instructors as students": (
+        lambda c: c["cloudflare"].update(instructor_group="pod1-students"),
+        "cloudflare.instructor_group: also listed under pod_access_groups",
+    ),
+    "empty group": (
+        lambda c: c["cloudflare"].update(instructor_group=" "),
+        "cloudflare.instructor_group: wrong format",
+    ),
+    "no group at all": (lambda c: c["cloudflare"]["pod_access_groups"].update({1: []}), "must have at least 1 entry"),
+    "site with a dash": (lambda c: c["cloudflare"].update(site="dev-1"), "cloudflare.site: wrong format"),
+    "client named fw": (lambda c: clients(c)[0].update(name="fw"), "the name fw belongs to the firewall page"),
+    "long client name": (lambda c: clients(c)[0].update(name="x" * 60), "too long for a host name"),
     "linux": (lambda c: clients(c)[0].update(os="linux"), "Linux clients are not supported yet"),
     "macos": (lambda c: clients(c)[0].update(os="macos"), "macos is not supported in v1"),
     "too much memory": (lambda c: clients(c)[0].update(memory="99GiB"), "not enough memory"),

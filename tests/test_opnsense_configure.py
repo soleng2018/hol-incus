@@ -24,6 +24,17 @@ class FakeFirewall:
         self.writes = []
         self.reloads = []
         self.lists["interfaces/assignment", "item"] = {"mgmt": {"if": "vtnet0", "identifier": "lan"}}
+        self.web_names = ""
+
+    def execute(self, vm, *command, project, timeout):
+        """What runs inside the firewall instead of through its API."""
+        assert (vm, project) == ("opnsense", "pod1")
+        if command[:2] == ("configctl", "webgui"):
+            self.reloads.append("webgui")
+        elif command[2] == opnsense.WRITE_WEB_NAMES:
+            self.web_names = command[4]
+            self.writes.append("web names")
+        return self.web_names
 
     def rows(self, area, item="", key="description"):
         return {row[key]: row for row in self.lists.get((area, item), {}).values()}
@@ -78,6 +89,7 @@ def firewall(monkeypatch):
     api = opnsense.Api("192.0.2.1", "key", "secret")
     monkeypatch.setattr(api, "_ask", fake.ask)
     monkeypatch.setattr(opnsense, "connect", lambda *_: api)
+    monkeypatch.setattr(incus, "execute", fake.execute)
     return fake
 
 
@@ -92,6 +104,7 @@ def lab(settings, tmp_path, firewall):
         firewall.reloads.clear()
         return opnsense.configure(settings, settings["pods"][0], tmp_path, dry_run)
 
+    configure.settings = settings
     configure.template = settings["pod_template"]["opnsense"]
     configure.images = settings["images"]["opnsense"]
     configure.base = tmp_path
@@ -115,6 +128,19 @@ def test_dry_run_on_a_configured_firewall_names_the_change_only(lab, firewall):
     lab.template["dhcp"]["dns"] = ["9.9.9.9"]
     assert lab(dry_run=True) == [f"DHCP scope 192.168.{net}.0/24: changed" for net in (18, 19, 20)]
     assert firewall.writes == [] and firewall.reloads == []
+
+
+def test_web_page_accepts_exactly_the_name_for_remote_access(lab, firewall):
+    """covers: 0010 AC-1"""
+    lab.settings["cloudflare"]["site"] = "dev"
+    lab()
+    assert firewall.web_names == "dev-pod1-fw.example.com" and firewall.reloads[-1] == "webgui"
+    lab.settings["cloudflare"]["enabled"] = False
+    assert lab(dry_run=True) == ["web page: host name for remote access"] and firewall.writes == []
+    lab()
+    assert firewall.web_names == "" and firewall.writes == ["web names"]
+    del lab.settings["cloudflare"]
+    assert lab() == []
 
 
 # Routing

@@ -35,6 +35,9 @@ try {
         Copy-Item -Destination $tools -Recurse -Force
     if (Test-Path "$assets\client-certs") { Copy-Item "$assets\client-certs" $system -Recurse -Force }
     Copy-Item "$scripts\*.ps1", "$scripts\settings.json", "$scripts\clone-unattend.xml" $system -Force
+    # For Wired-SignIn.ps1. In a file of its own, because settings.json is deleted at the first sign in.
+    if (-not (Test-Path "Cert:\LocalMachine\Root\$($settings.radius_ca)")) { throw 'the CA of the RADIUS server is not in files_dir\certs' }
+    Set-Content "$system\radius-ca.txt" $settings.radius_ca
     # Files from a CD are read-only, and First-Logon.ps1 must be able to delete some of them.
     Get-ChildItem $tools -Recurse -File | ForEach-Object { $_.IsReadOnly = $false }
 

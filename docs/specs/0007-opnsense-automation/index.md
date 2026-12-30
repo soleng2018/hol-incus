@@ -78,7 +78,7 @@ See [rationale.md](rationale.md).
 4. **ECMP:** tunable `net.route.multipath=1`. OSPF installs equal-cost paths to one switch or across two.
 5. **Link failure:** a distribution switch in the path hides a cable pull from OPNsense, so OSPF waits for the dead interval (40 s by default). For faster failover, lower the timers in `lab-config.yaml`; Nile follows. Do not enable BFD.
 6. **Management interface:** static `10.250.<pod>.1/16`, gateway `10.250.0.1`. Turn off "Block private networks" and disable reply-to, or the UI is unreachable from `mgmt`. Outbound NAT for lab subnets goes here.
-7. **Web UI:** add `pod<N>-fw.<base_domain>` to Alternate Hostnames.
+7. **Web UI:** Alternate Hostnames contains exactly `<site>-pod<N>-fw.<base_domain>`, or nothing without Cloudflare (spec 0010).
 
 ### 2. Services
 1. **Kea DHCPv4:** listen on the DHCP loopback only, with **socket type `udp`**. The default raw socket ignores packets whose destination is not an address on the receiving uplink, so relayed requests would be lost. Set `routers` explicitly per subnet. The one-address pool in `SEG18` is deliberate: never widen it, and never warn about it as an error.

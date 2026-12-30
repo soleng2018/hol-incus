@@ -8,8 +8,9 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-from lab import certs, config, golden, images, incus, locks, opnsense, tofu, usb
+from lab import certs, cloudflare, config, golden, images, incus, locks, opnsense, tofu, usb
 from lab.errors import LabError
 
 DEFAULT_CONFIG = Path(__file__).parent.parent / "lab-config.yaml"
@@ -18,6 +19,8 @@ EXIT_FAILED = 1  # 2 is argparse: bad usage
 EXIT_NO_TIME = 4
 
 RESET_MINUTES = 6
+
+DELETE_TRIES = 3
 
 
 def validate(args: argparse.Namespace) -> int:
@@ -41,8 +44,15 @@ def apply(args: argparse.Namespace) -> int:
         only = _known_pod(settings, args.pod).removeprefix(settings["lab"]["project_prefix"])
     replace = tofu.vm_addresses(settings, [only] if only else pods) if args.full_rebuild else []
 
+    pod_id = int(only) if only else None
+
     lock = locks.reading() if args.dry_run else locks.whole_lab()
     with lock, tempfile.TemporaryDirectory(prefix="labctl-") as folder:
+        try:
+            cloudflare.check(settings, pod_id)
+        except cloudflare.Unreachable as error:
+            # Says so, but the pods do not depend on it. Tried again at the end.
+            print(f"Warning: {error}. The pods come first", file=sys.stderr)
         names = _images(settings, args)
         if not args.dry_run:
             # Before the plan, because it compares with the VMs as they are.
@@ -57,7 +67,7 @@ def apply(args: argparse.Namespace) -> int:
             print("These VMs, and everything on them, will be deleted or replaced:")
             print("\n".join(f"  {vm}" for vm in lost))
         if args.dry_run:
-            _pods(settings, args)
+            _finish(settings, args, pod_id)
             print("Dry run: nothing was changed.")
         elif lost and not args.confirm:
             raise LabError("stopped, nothing was changed. To go ahead, run the same command with --confirm")
@@ -66,13 +76,69 @@ def apply(args: argparse.Namespace) -> int:
             for vm in changed:
                 golden.begin(vm)
             try:
-                tofu.apply(config_path, plan_file, names)
+                _change(config_path, plan_file, names, only, replace, changes)
             except LabError:
                 for vm in changed:
                     vm.start()  # In its clean state. The next apply makes the change again
                 raise
-            _pods(settings, args)
+            _finish(settings, args, pod_id)
     return 0
+
+
+def _change(
+    config_path: Path,
+    plan_file: Path,
+    names: dict[str, str],
+    only: str | None,
+    replace: list[str],
+    changes: list[dict[str, Any]],
+) -> None:
+    """Applies the plan. If the server got stuck deleting a VM, plans what is left and goes on."""
+    allowed, before = set(tofu.lost_vms(changes)), _made() if replace else {}
+    for left in reversed(range(DELETE_TRIES)):
+        try:
+            tofu.apply(config_path, plan_file, names)
+            return
+        except LabError as error:
+            if not left or not tofu.stuck_delete(error):
+                raise
+            print("The server could not finish deleting a VM. Trying again...", flush=True)
+            time.sleep(5)
+            # A used plan cannot be applied twice. VMs that are new already must not be replaced once more.
+            now = _made() if replace else {}
+            old = {
+                change["address"] for change in changes for vm in tofu.lost_vms([change])
+                if vm in now and now[vm] == before.get(vm)
+            }  # fmt: skip
+            again = [address for address in replace if address in old]
+            rest = tofu.plan(config_path, plan_file, False, names, only, again)
+            if more := set(tofu.lost_vms(rest)) - allowed:
+                raise LabError(
+                    *error.problems, f"not tried again, because that would also delete {', '.join(sorted(more))}"
+                ) from error
+
+
+def _made() -> dict[str, str]:
+    """When each VM was made, by pod/name."""
+    return {
+        f"{vm['project']}/{vm['name']}": vm["created_at"]
+        for vm in incus.get("/1.0/instances?recursion=1&all-projects=true")
+    }
+
+
+def _finish(settings: config.Config, args: argparse.Namespace, pod_id: int | None) -> None:
+    """The pods, then remote access. A problem in one does not stop the other."""
+    problems = []
+    for step in (
+        lambda: _pods(settings, args),
+        lambda: cloudflare.apply(settings, pod_id, args.dry_run),
+    ):
+        try:
+            step()
+        except LabError as error:
+            problems += error.problems
+    if problems:
+        raise LabError(*problems)
 
 
 def _pods(settings: config.Config, args: argparse.Namespace) -> None:
@@ -187,6 +253,8 @@ def status(args: argparse.Namespace) -> int:
         print(f"{'image':<8} {image.alias:<32} {'not built' if image in missing else 'ready'}")
     for line in usb.table(settings):
         print(f"{'dongle':<8} {line}")
+    for pod_id, name, address in cloudflare.links(settings):
+        print(f"{'link':<8} {settings['lab']['project_prefix']}{pod_id:<6} {name:<20} {address}")
     return 0
 
 
@@ -233,7 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--by", type=_time, metavar="TIME", help=f"do not start with under {RESET_MINUTES} minutes left until TIME"
     )
 
-    add(commands, "status", status, "show pods, USB dongles and images")
+    add(commands, "status", status, "show pods, USB dongles, images and the links for people")
     add(commands, "validate", validate, "check lab-config.yaml without changing anything")
 
     dongles = commands.add_parser("usb", help="usb list: show each client's USB dongle", description="USB dongles")

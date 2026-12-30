@@ -145,6 +145,8 @@ def _rule_problems(config: Config) -> Iterator[str]:
     yield from _client_problems(config)
     yield from _address_problems(config)
     yield from _user_problems(config["pod_template"]["opnsense"]["radius"]["users"])
+    if "cloudflare" in config:
+        yield from _cloudflare_problems(config)
 
 
 def _pod_problems(config: Config) -> Iterator[str]:
@@ -244,6 +246,27 @@ def _user_problems(users: list[dict[str, str]]) -> Iterator[str]:
                 f"radius.users: {user['username']} needs either netseg, or expect: no_segment "
                 "for a user that should fail on purpose"
             )
+
+
+def _cloudflare_problems(config: Config) -> Iterator[str]:
+    settings, pods = config["cloudflare"], [pod["id"] for pod in config["pods"]]
+    groups = settings["pod_access_groups"]
+    for pod in dict.fromkeys(pods):
+        if pod not in groups:
+            yield f"cloudflare.pod_access_groups: has no entry for pod {pod}"
+    for pod in groups:
+        if pod not in pods:
+            yield f"cloudflare.pod_access_groups: lists {pod}, which is not a pod"
+    # Either mistake would let students into a pod that is not theirs.
+    for group in _repeated(group for names in groups.values() for group in set(names)):
+        yield f"cloudflare.pod_access_groups: group {group} is listed for more than one pod"
+    if any(settings["instructor_group"] in names for names in groups.values()):
+        yield "cloudflare.instructor_group: also listed under pod_access_groups. Its members can open every pod"
+    for client in config["pod_template"]["clients"]:
+        if client["name"] == "fw":
+            yield "pod_template.clients: the name fw belongs to the firewall page"
+        if len(f"{settings['site']}-pod{max(pods)}-{client['name']}") > 63:
+            yield f"pod_template.clients: {client['name']}: too long for a host name together with cloudflare.site"
 
 
 # Files and the live server

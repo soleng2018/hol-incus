@@ -62,3 +62,25 @@ def test_dry_run_takes_no_lock(monkeypatch, tmp_path):
     monkeypatch.setattr(tofu, "_run", lambda _, *args, **__: calls.append(args) or "{}")
     tofu.plan(tmp_path, tmp_path, True, {})
     assert "-lock=false" in calls[1]
+
+
+STUCK = """tofu apply failed:
+\x1b[31m│\x1b[0m \x1b[0m\x1b[0mError deleting storage volume: Failed to remove
+\x1b[31m│\x1b[0m \x1b[0m'/var/lib/incus/storage-pools/local/virtual-machines/pod2_opnsense': remove
+\x1b[31m│\x1b[0m \x1b[0m/var/lib/incus/storage-pools/local/virtual-machines/pod2_opnsense:
+\x1b[31m│\x1b[0m \x1b[0mdirectory not
+\x1b[31m│\x1b[0m \x1b[0mempty
+\x1b[31m╵\x1b[0m\x1b[0m"""
+
+
+@pytest.mark.parametrize(
+    ("text", "stuck"),
+    [
+        (STUCK, True),
+        (STUCK.replace("virtual-machines", "custom"), False),
+        ("tofu apply failed:\nError: Failed to remove '/etc/x': directory not empty", False),
+        ("tofu apply failed:\nError: Instance is running", False),
+    ],
+)
+def test_only_the_known_delete_fault_is_recognised(text, stuck):
+    assert tofu.stuck_delete(LabError(text)) is stuck

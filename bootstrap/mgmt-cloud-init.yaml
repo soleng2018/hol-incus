@@ -15,10 +15,12 @@ write_files:
       curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc
       # Added here, not in write_files: apt would fail if the source existed before its key.
       printf '%s\n' 'Enabled: yes' 'Types: deb' 'URIs: https://pkgs.zabbly.com/incus/stable' 'Suites: resolute' 'Components: main' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/zabbly.asc' > /etc/apt/sources.list.d/zabbly-incus-stable.sources
-      curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
-      echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" > /etc/apt/sources.list.d/cloudflared.list
       apt-get update
-      apt-get install -y incus-client cloudflared
+      apt-get install -y incus-client
+      # From the release page, because Cloudflare's package server only keeps the newest version.
+      curl -fsSL https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb
+      echo "a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9  /tmp/cloudflared.deb" | sha256sum -c -
+      dpkg -i /tmp/cloudflared.deb
       # Pinned to the version in tofu/versions.tf.
       curl -fsSL https://github.com/opentofu/opentofu/releases/download/v1.13.14/tofu_1.13.14_linux_amd64.tar.gz -o /tmp/tofu.tar.gz
       echo "6edc1135bf241ebed97821e0e818fdc0ce4e374e1650af6591002811b3a8b09c  /tmp/tofu.tar.gz" | sha256sum -c -

@@ -1,5 +1,7 @@
 """The watchdog against a made up server, with dongles that can be unplugged and VMs that see what they hold."""
 
+import fcntl
+
 import pytest
 
 from lab import incus, locks, usb
@@ -267,6 +269,42 @@ def test_wired_dongle_of_another_client_is_not_borrowed(lab, server):
     assert SPARE not in server.attached
 
 
+def test_dongle_found_while_trying_goes_straight_to_its_client(lab, server):
+    """covers: AC-1. Pod 1 finds pod 2's dongle on the way, so pod 2 does not have to try the spare as well."""
+    server.unplug(WIFI)
+    server.unplug(WIFI2)
+    server.plug("2:7", SPARE, RADIO, False)
+    server.plug("2:8", WIFI2, RADIO, False)
+    server.plug("2:9", WIFI, RADIO, False)
+    lab(2)
+    assert held(server) == OWN
+    added = [command for command in server.commands if command[0] == "pod2" and command[3] == "add"]
+    assert len(added) == 1 and "devnum=8" in added[0]
+
+
+def test_unknown_dongle_gets_another_chance_after_five_minutes(lab, server):
+    server.unplug(WIFI)
+    server.plug("2:8", WIFI, RADIO, False)
+    server.vms["pod1", "win-wifi-1"]["blind"] = True
+    lab(2)
+    server.vms["pod1", "win-wifi-1"]["blind"] = False
+    lab(3)
+    assert sum("devnum=8" in command for command in server.commands) == 1
+    server.now += usb.RETRY_SECONDS
+    lab()
+    assert held(server) == OWN and state(server, "pod1/win-wifi-1") == "healthy"
+
+
+def test_usb_device_that_is_no_lab_dongle_is_never_attached(lab, server):
+    """On the first run nothing is known about the client's own model, so only usb_ids can tell it apart."""
+    usb.STATE.unlink()
+    server.unplug(WIFI)
+    server.plug("2:8", SPARE, "046d:c31c", driver=False)
+    lab(25)
+    assert SPARE not in server.attached
+    assert not any(command[3] == "add" for command in server.commands)
+
+
 # Reset and restart
 
 
@@ -285,6 +323,36 @@ def test_nothing_happens_during_apply(lab, server):
     with locks.whole_lab():
         lab(3)
     assert server.commands == []
+
+
+def test_server_is_not_even_asked_during_apply(lab, server, monkeypatch, capsys):
+    """Asking a VM for its state while OpenTofu deletes it can make the delete fail."""
+    asked, get = [], incus.get
+    monkeypatch.setattr(incus, "get", lambda path: asked.append(path) or get(path))
+    capsys.readouterr()
+    with locks.whole_lab():
+        lab()
+        assert not capsys.readouterr().out
+        lab(dry_run=True)
+        assert "`apply` is running" in capsys.readouterr().out
+    assert asked == []
+    lab()
+    assert asked
+
+
+def test_apply_waits_until_the_watchdog_has_looked(lab, monkeypatch):
+    seen, read = [], usb.read
+
+    def reading(config):
+        with open(locks.LOCK_DIR / "global.lock") as file:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seen.append(True)
+        return read(config)
+
+    monkeypatch.setattr(usb, "read", reading)
+    lab()
+    assert seen
 
 
 def test_dongle_is_not_taken_out_of_a_locked_pod(lab, server):
@@ -333,6 +401,61 @@ def test_vm_without_agent_is_given_time(lab, server):
     server.vms["pod1", "win-wifi-1"]["agent"] = False
     lab(5)
     assert server.commands == []
+
+
+def restart_server(server):
+    for vm in server.vms.values():
+        vm["status"] = "Stopped"
+    usb.BOOT_ID.write_text("second\n")
+
+
+def test_client_that_failed_to_start_is_started_again(lab, server, monkeypatch):
+    """covers: AC-3"""
+    failures = [LabError("server is busy")]
+
+    def run(*args, project, **options):
+        if (project, *args) == ("pod1", "start", "lab:win-wifi-1") and failures:
+            raise failures.pop()
+        server.run(*args, project=project, **options)
+
+    monkeypatch.setattr(incus, "run", run)
+    restart_server(server)
+    lab()
+    stopped = [key for key, vm in server.vms.items() if vm["status"] == "Stopped"]
+    assert stopped == [("pod1", "win-wifi-1")]
+    lab(4)
+    assert server.vms["pod1", "win-wifi-1"]["status"] == "Running" and held(server) == OWN
+
+
+def test_locked_pod_is_started_after_a_server_restart_once_it_is_free(lab, server):
+    """covers: AC-3, AC-5"""
+    restart_server(server)
+    with locks.one_pod("pod1"):
+        lab(2)
+        assert {key[0] for key, vm in server.vms.items() if vm["status"] == "Stopped"} == {"pod1"}
+    lab(4)
+    assert {vm["status"] for vm in server.vms.values()} == {"Running"} and held(server) == OWN
+
+
+def test_dry_run_after_a_server_restart_starts_nothing(lab, server, capsys):
+    restart_server(server)
+    capsys.readouterr()
+    lab(dry_run=True)
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"Would do: {key}: started after a server restart" for key in OWN]
+    assert server.commands == []
+    # The real run afterwards still knows that it has to start them.
+    lab()
+    assert {vm["status"] for vm in server.vms.values()} == {"Running"}
+
+
+def test_client_that_does_not_exist_yet_is_no_problem(lab, server):
+    del server.vms["pod2", "win-wifi-1"], server.profiles["pod2", "win-wifi-1"]
+    replug(server)
+    lab(2)
+    assert held(server)["pod1/win-wifi-1"] == WIFI
+    assert {command[0] for command in server.commands} == {"pod1"}
+    assert usb.table(lab.settings)[2].endswith("VM not created")
 
 
 # A VM that does not see its dongle
@@ -462,3 +585,25 @@ def test_table_tells_the_live_state(lab, server):
     lab(3)
     states = [line.split(maxsplit=3)[3].split(" since")[0].strip() for line in usb.table(lab.settings)]
     assert states == ["healthy", "missing", "VM stopped", "VM not ready"]
+
+
+def test_table_tells_since_when_a_dongle_is_missing(lab, server, monkeypatch):
+    """covers: AC-4"""
+    monkeypatch.setattr(usb, "_now", lambda: "2030-01-01T00:00:00+00:00")
+    server.unplug(WIRED)
+    lab(3)
+    assert usb.table(lab.settings)[1].split()[-3:] == ["missing", "since", "2030-01-01T00:00:00+00:00"]
+
+
+def test_vm_that_is_being_made_or_deleted_does_not_stop_the_watchdog(lab, server, monkeypatch):
+    """The server then lists it without its devices."""
+    whole = server.vm
+
+    def partly(key):
+        vm = whole(key)
+        return {name: vm[name] for name in ("project", "name", "status")} if key[1] == "win-wired-1" else vm
+
+    monkeypatch.setattr(server, "vm", partly)
+    clients = {client.key: client for client in usb.read(lab.settings).clients}
+    assert clients["pod1/win-wired-1"].address == ""
+    assert clients["pod1/win-wifi-1"].address

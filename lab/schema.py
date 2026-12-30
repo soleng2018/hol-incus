@@ -36,6 +36,7 @@ def _integer(low: int, high: int) -> dict[str, Any]:
 
 
 TEXT = {"type": "string", "minLength": 1}
+GROUP = {"type": "string", "pattern": r"^\S(.*\S)?$"}  # Compared letter by letter, so no spaces around it
 NAME = {"type": "string", "pattern": r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"}
 IP = {"type": "string", "format": "ipv4"}
 SUBNET = {"type": "string", "format": "subnet"}
@@ -48,14 +49,12 @@ SCHEMA = _object(
     # Leave a section out until its feature is wanted: remote access (spec 0010) and the reset hook (spec 0011).
     optional={
         "cloudflare": _object(
-            account_id=TEXT,
-            zone_id=TEXT,
             api_token=TEXT,
-            tunnel_id=TEXT,
-            tunnel_token=TEXT,
-            base_domain=TEXT,
-            access_idp_id=TEXT,
-            pod_access_groups={"type": "object", "additionalProperties": _list(TEXT)},
+            base_domain={"type": "string", "pattern": r"^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$"},
+            site={"type": "string", "pattern": r"^[a-z0-9]{1,20}$"},
+            pod_access_groups={"type": "object", "additionalProperties": _list(GROUP)},
+            instructor_group=GROUP,
+            optional={"enabled": {"type": "boolean"}, "login_provider": TEXT},
         ),
         "reset_hook": _object(
             hostname=TEXT,

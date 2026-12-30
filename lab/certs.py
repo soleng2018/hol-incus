@@ -3,7 +3,10 @@
 Made once and kept, because new ones would mean a new Windows image.
 """
 
+import hashlib
 import os
+import re
+import ssl
 import subprocess
 import tempfile
 from pathlib import Path
@@ -29,6 +32,7 @@ def problems(config: dict[str, Any], base: Path) -> list[str]:
     """What stops the certificates from being made or used."""
     found = [f"radius.users: {name} cannot be used as a file name" for name in client_users(config) if "/" in name]
     if not found and supplied(config):
+        found += _chain_problems(*server_files(config, base)[:2])
         for name in client_users(config):
             path = _pfx(config, base, name)
             if not path.is_file():
@@ -36,6 +40,23 @@ def problems(config: dict[str, Any], base: Path) -> list[str]:
             elif not _opens(path, config["images"]["windows"]["password"]):
                 found.append(f"{path}: cannot be opened with images.windows.password")
     return found
+
+
+def _chain_problems(ca: Path, server: Path) -> list[str]:
+    """Windows trusts exactly this CA. With anything but the root that signed the server, every sign in would fail."""
+    if ca.read_text(errors="replace").count("-----BEGIN CERTIFICATE-----") != 1:
+        return [f"{ca}: must hold exactly one certificate in PEM form, the root CA"]
+    # Without the system's own CAs, which would vouch for an intermediate.
+    check = ["verify", "-no-CApath", "-no-CAstore", "-CAfile", str(ca)]
+    for path, problem in (
+        (ca, "is not a valid root CA. An intermediate CA does not work here"),
+        (server, f"is not valid, or was not signed directly by {ca}"),
+    ):
+        try:
+            _openssl(*check, str(path))
+        except LabError:
+            return [f"{path}: {problem}"]
+    return []
 
 
 def files(config: dict[str, Any], base: Path) -> list[Path]:
@@ -62,6 +83,14 @@ def ensure(config: dict[str, Any], base: Path) -> None:
     if not target.is_file() or target.read_bytes() != ca.read_bytes():
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(ca.read_bytes())
+
+
+def fingerprint(path: Path) -> str:
+    """How Windows names a certificate: SHA-1 of its binary form. Only a name here, so SHA-1 is good enough."""
+    found = re.search("-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", path.read_text(), re.DOTALL)
+    if not found:
+        raise LabError(f"{path}: is not a certificate in PEM form")
+    return hashlib.sha1(ssl.PEM_cert_to_DER_cert(found[0]), usedforsecurity=False).hexdigest().upper()
 
 
 def _generate(config: dict[str, Any], base: Path) -> None:

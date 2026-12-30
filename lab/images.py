@@ -381,7 +381,11 @@ def _repack(config: Config, base: Path, folder: Path) -> Path:
     for name in ("Autounattend.xml", "clone-unattend.xml"):
         (scripts / name).write_text(fill((scripts / name).read_text(), values))
     answers = (scripts / "Autounattend.xml").rename(folder / "Autounattend.xml")
-    settings = {"mgmt_host": config["incus"]["mgmt_network"]["mgmt_vm_ip"], "pfx_password": windows["password"]}
+    settings = {
+        "mgmt_host": config["incus"]["mgmt_network"]["mgmt_vm_ip"],
+        "pfx_password": windows["password"],
+        "radius_ca": certs.fingerprint(certs.server_files(config, base)[0]),
+    }
     (scripts / "settings.json").write_text(json.dumps(settings))
     target = folder / "win11-repacked.iso"
     _tool(

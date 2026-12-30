@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,17 @@ def plan(
 def apply(config_path: Path, plan_file: Path, images: dict[str, str]) -> None:
     """Applies exactly the plan that was inspected. OpenTofu insists on the same variables again."""
     _run(config_path, "apply", "-input=false", str(plan_file), images=images)
+
+
+def stuck_delete(error: LabError) -> bool:
+    """Whether the server failed to remove a VM's folder because something asked for its state at that moment.
+
+    A fault in Incus 7.8 (lxc/incus#3678). The disk is gone by then, and deleting the VM again works.
+    OpenTofu asks for the state itself just before it deletes, so this is common for a running firewall.
+    """
+    # OpenTofu colours its errors, frames them and breaks the lines anywhere.
+    text = " ".join(re.sub(r"\x1b\[[0-9;]*m|[│╷╵]", " ", str(error)).split())
+    return re.search(r"Failed to remove '[^']*/virtual-machines/[^']*': .*?directory not empty", text) is not None
 
 
 def vm_addresses(config: dict[str, Any], pods: list[str]) -> list[str]:

@@ -1,4 +1,7 @@
 import copy
+import functools
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -35,6 +38,20 @@ def settings():
     return fill(yaml.safe_load((ROOT / "lab-config.yaml.example").read_text()))
 
 
+@functools.cache
+def supplied_certificates():
+    """A real root CA and the server certificate that it signed, as a user would supply them."""
+    with tempfile.TemporaryDirectory() as folder:
+        new = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-days", "2"]
+        signed = ["-CA", "ca.pem", "-CAkey", "ca.key", "-addext", "basicConstraints=critical,CA:FALSE"]
+        for command in (
+            [*new, "-subj", "/CN=Own CA", "-keyout", "ca.key", "-out", "ca.pem"],
+            [*new, "-subj", "/CN=radius", *signed, "-keyout", "server.key", "-out", "server.crt"],
+        ):
+            subprocess.run(command, cwd=folder, check=True, capture_output=True)  # noqa: S603
+        return {name: (Path(folder) / name).read_text() for name in ("ca.pem", "server.crt", "server.key")}
+
+
 @pytest.fixture
 def write(tmp_path):
     """Writes a config, with the files it refers to beside it."""
@@ -47,6 +64,8 @@ def write(tmp_path):
     ):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).touch()
+    for name, content in supplied_certificates().items():
+        (tmp_path / "certs" / name).write_text(content)
     (tmp_path / "windows-assets").mkdir()
 
     def write(config):
@@ -72,8 +91,8 @@ def server(monkeypatch):
         },
         "/1.0/resources": {"memory": {"total": 128 * 1024**3}, "cpu": {"total": 32}},
         "/1.0/instances?recursion=1&all-projects=true": [
-            {"project": "pod1", "name": "opnsense", "status": "Running"},
-            {"project": "default", "name": "win-wifi-1", "status": "Running"},
+            {"project": "pod1", "name": "opnsense", "status": "Running", "created_at": "1"},
+            {"project": "default", "name": "win-wifi-1", "status": "Running", "created_at": "2"},
         ],
     }
     monkeypatch.setattr(incus, "get", answers.__getitem__)

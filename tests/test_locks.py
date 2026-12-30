@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from lab import locks
+from lab.errors import LabError
+
 ROOT = Path(__file__).parent.parent
 HOLD = """
 import sys
@@ -68,3 +71,10 @@ def test_lock_is_free_after_a_crash(hold):
     holder.kill()
     holder.wait()
     assert hold("whole_lab()")[1] == "held\n"
+
+
+def test_lock_that_cannot_be_opened_says_what_to_do(tmp_path, monkeypatch):
+    (tmp_path / "file").touch()
+    monkeypatch.setattr(locks, "LOCK_DIR", tmp_path / "file/labctl")
+    with pytest.raises(LabError, match="Run labctl as root on mgmt"), locks.free_pod("pod1"):
+        pass

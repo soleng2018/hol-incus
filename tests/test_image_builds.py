@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lab import images, incus
+from lab import certs, images, incus
 from lab.errors import LabError
 
 
@@ -196,6 +196,8 @@ def test_windows_iso_installs_without_questions(windows, tmp_path):
     assert "scripts/Autounattend.xml" not in windows.folder
     assert json.loads(windows.folder["scripts/settings.json"])["pfx_password"] == "a<b>&c"  # noqa: S105
     assert "a<b>&c" not in repr(windows.tools)
+    ca = certs.fingerprint(tmp_path / "certs/ca.pem")
+    assert json.loads(windows.folder["scripts/settings.json"])["radius_ca"] == ca
     assert windows.tools[-2][0] == "umount" and windows.tools[-1][0] == "distrobuilder"
 
 

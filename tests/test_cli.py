@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lab import certs, golden, images, incus, locks, opnsense, tofu, usb
+from lab import certs, cli, cloudflare, golden, images, incus, locks, opnsense, tofu, usb
 from lab.cli import EXIT_FAILED, EXIT_NO_TIME, build_parser, main, usb_check
 from lab.errors import LabError
 
@@ -48,6 +48,12 @@ def lab(settings, write, server, monkeypatch, tmp_path):
     monkeypatch.setattr(golden, "firewall", lambda _, pod, base: lab.firewalls.append((pod["id"], False)) or [])
     monkeypatch.setattr(
         opnsense, "configure", lambda _, pod, *rest, dry_run: lab.firewalls.append((pod["id"], dry_run)) or []
+    )
+    lab.clouds = []
+    monkeypatch.setattr(cloudflare, "check", lambda *_: None)
+    monkeypatch.setattr(cloudflare, "links", lambda _: [(1, "opnsense", "https://dev-pod1-fw.example.com")])
+    monkeypatch.setattr(
+        cloudflare, "apply", lambda _, only, dry_run: lab.clouds.append((only, dry_run, list(lab.firewalls)))
     )
     monkeypatch.setattr(tofu, "plan", lambda *_: lab.changes)
     monkeypatch.setattr(tofu, "apply", lambda *_: setattr(lab, "applied", lab.applied + 1))
@@ -110,6 +116,77 @@ def test_losing_a_vm_needs_confirm(actions, lab, capsys):
     assert lab.applied == 0
     lab.run("apply", "--confirm")
     assert lab.applied == 1
+
+
+STUCK = "Failed to remove '/pool/virtual-machines/pod2_opnsense': remove /pool: directory not empty"
+
+
+@pytest.fixture
+def stuck(lab, monkeypatch):
+    """OpenTofu fails with each of `errors` in turn, and each plan is the next one of `plans`."""
+
+    class Stuck:
+        errors, plans, planned, applied, made = [STUCK], [], [], 0, []
+
+    def plan(*args):
+        stuck.planned.append(args)
+        return stuck.plans[min(len(stuck.planned), len(stuck.plans)) - 1]
+
+    def apply(*_):
+        stuck.applied += 1
+        if stuck.errors:
+            raise LabError(stuck.errors.pop(0))
+
+    stuck = Stuck()
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+    monkeypatch.setattr(cli, "_made", lambda: stuck.made.pop(0))
+    monkeypatch.setattr(tofu, "plan", plan)
+    monkeypatch.setattr(tofu, "apply", apply)
+    return stuck
+
+
+def test_stuck_delete_is_planned_and_tried_again(lab, stuck, capsys):
+    stuck.plans = [[vm(["delete"]), vm(["delete"], "opnsense")], [vm(["delete"], "opnsense")]]
+    assert lab.run("apply", "--confirm") == 0
+    assert (len(stuck.planned), stuck.applied) == (2, 2)
+    assert "Trying again" in capsys.readouterr().out
+    assert lab.clouds  # And the rest of `apply` still runs
+
+
+def test_stuck_delete_is_not_tried_for_ever(lab, stuck, capsys):
+    stuck.plans, stuck.errors = [[vm(["delete"])]], [STUCK] * 9
+    assert lab.run("apply", "--confirm") == EXIT_FAILED
+    assert stuck.applied == cli.DELETE_TRIES
+    assert "directory not empty" in capsys.readouterr().err
+
+
+def test_other_failures_are_not_tried_again(lab, stuck):
+    stuck.plans, stuck.errors = [[vm(["delete"])]], ["Instance is busy"]
+    assert lab.run("apply", "--confirm") == EXIT_FAILED
+    assert (len(stuck.planned), stuck.applied) == (1, 1)
+
+
+def test_trying_again_never_deletes_a_vm_that_was_not_confirmed(lab, stuck, capsys):
+    stuck.plans = [[vm(["delete"])], [vm(["delete"]), vm(["delete"], "win-wired-1")]]
+    assert lab.run("apply", "--confirm") == EXIT_FAILED
+    assert stuck.applied == 1
+    assert "would also delete pod2/win-wired-1" in capsys.readouterr().err
+
+
+def test_full_rebuild_does_not_replace_a_new_vm_once_more(lab, stuck):
+    firewall, done, waiting = (
+        f'module.pod["2"].incus_instance.{name}'
+        for name in ("firewall", 'client["win-wifi-1"]', 'client["win-wired-1"]')
+    )
+    changes = [
+        vm(["delete", "create"], name) | {"address": address}
+        for name, address in (("opnsense", firewall), ("win-wifi-1", done), ("win-wired-1", waiting))
+    ]
+    stuck.plans = [changes, changes[::2]]
+    old = {"pod2/opnsense": "1", "pod2/win-wifi-1": "1", "pod2/win-wired-1": "1"}
+    stuck.made = [old, old | {"pod2/win-wifi-1": "2"}]
+    assert lab.run("apply", "--pod", "pod2", "--full-rebuild", "--confirm") == 0
+    assert set(stuck.planned[1][-1]) == {firewall, waiting}
 
 
 def test_other_changes_need_no_confirm(lab):
@@ -181,6 +258,35 @@ def test_one_failing_firewall_does_not_stop_the_others(lab, server, capsys, monk
     result = capsys.readouterr()
     assert done == [2] and "pod2: firewall RADIUS user guest: added" in result.out
     assert "pod1: no answer" in result.err
+
+
+def test_remote_access_comes_after_the_pods_even_if_one_failed(lab, capsys, monkeypatch):
+    def fail(*_):
+        lab.firewalls.append("failed")
+        raise LabError("no answer")
+
+    monkeypatch.setattr(golden, "firewall", fail)
+    assert lab.run("apply") == EXIT_FAILED
+    assert lab.clouds == [(None, False, ["failed"])]
+    lab.run("apply", "--dry-run", "--pod", "pod2")
+    assert lab.clouds[1][:2] == (2, True)
+
+
+def test_wrong_cloudflare_setting_stops_before_anything_is_changed(lab, capsys, monkeypatch):
+    def fail(error):
+        def check(*_):
+            raise error
+
+        monkeypatch.setattr(cloudflare, "check", check)
+
+    fail(LabError("the token sees no zone"))
+    assert lab.run("apply") == EXIT_FAILED
+    assert lab.applied == 0 and lab.built == [] and lab.clouds == []
+    # An outage is no reason to leave the pods as they are.
+    fail(cloudflare.Unreachable("Cloudflare zones: answered 503"))
+    assert lab.run("apply") == 0
+    assert lab.applied == 1 and len(lab.clouds) == 1
+    assert "Warning: Cloudflare zones: answered 503" in capsys.readouterr().err
 
 
 def test_pod_option_configures_only_that_firewall(lab, server):
@@ -270,3 +376,4 @@ def test_status_shows_only_pod_vms(lab, capsys, monkeypatch):
     assert ["pod1", "opnsense", "Running"] in lines
     assert ["pod1", "win-wifi-1", "not created"] in lines
     assert ["dongle", "pod1", "win-wifi-1 missing"] in lines
+    assert ["link", "pod1", "opnsense             https://dev-pod1-fw.example.com"] in lines

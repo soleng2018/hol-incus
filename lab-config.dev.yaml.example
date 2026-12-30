@@ -18,16 +18,15 @@ mgmt_vm:
   disk: "60GiB"                           # Thin-provisioned. See spec 0003 for the breakdown
 
 cloudflare:                               # Comment out this whole section until you use remote access (spec 0010)
-  account_id: "REPLACE"
-  zone_id: "REPLACE"
-  api_token: "REPLACE"                    # Tunnel, DNS and Access edit rights
-  tunnel_id: "REPLACE"                    # Dashboard-created (remotely managed) tunnel
-  tunnel_token: "REPLACE"
-  base_domain: "example.com"              # pod1-fw.example.com. A deeper name needs Advanced Certificate Manager
-  access_idp_id: "REPLACE"                # Authentik, as configured in Cloudflare Access
-  pod_access_groups:                      # Who may open which pod
-    1: ["pod1-students@example.com"]
-    2: ["pod2-students@example.com"]
+  api_token: "REPLACE"                    # Rights: see the table in spec 0010
+  base_domain: "example.com"              # The zone itself. Names look like lab-pod1-fw.example.com
+  site: "lab"                             # Short name of this lab. Every Cloudflare object carries it, so two labs can share an account
+  pod_access_groups:                      # Who may open which pod: exact names of groups in your login provider
+    1: ["pod1-students"]
+    2: ["pod2-students"]
+  instructor_group: "lab-instructors"     # May open every pod
+  # enabled: false                        # Takes the whole lab offline. Do this before you delete the section
+  # login_provider: "Authentik"           # Only if more than one login in the account passes on groups
 
 images:
   windows:

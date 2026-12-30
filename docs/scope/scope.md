@@ -82,6 +82,7 @@ This builds ready made images for Windows, the OPNsense firewall and Linux, with
    - [x] Certificates and Windows image (AC-1..4, 7)
    - [x] OPNsense and Linux images (AC-1, 6)
    - [x] Windows sets its own static management address (AC-8)
+   - [x] Wired sign in window for students (AC-9)
 - [ ] Verify it: `/check verify golden image factory`
 - [ ] Test it: `/test golden image factory`
 Spec [0005](../specs/0005-golden-image-factory/index.md) · code in `lab/images.py`, `lab/certs.py`, `golden/`
@@ -148,13 +149,15 @@ Students open their Windows desktop and firewall page in a browser, from anywher
 **Done when:** a student reaches their own pod from a browser, and no other.
 - [x] Design it (spec): `/architect remote access`
 - [ ] Build it: `/develop remote access`
-   - [ ] Pod 1: tunnel, firewall page, desktop (AC-1, 4)
-   - [ ] Access rules for all pods, clean up (AC-2, 3)
+   - [x] Settings, and a read only comparison with the account (AC-5, 8)
+   - [ ] Pod 1: tunnel, firewall page, desktop (AC-1, 3, 4, 7)
+   - [ ] No way around the sign in (AC-2, 3)
+   - [ ] All pods, instructors and removal (AC-2, 5, 6, 8)
 - [ ] Verify it: `/check verify remote access`
 - [ ] Test it: `/test remote access`
 - [ ] Review it: `/check review remote access`
 - [ ] Document it: `/document remote access`
-Spec [0010](../specs/0010-cloudflare-access/index.md) · code (filled by /develop)
+Spec [0010](../specs/0010-cloudflare-access/index.md) · code in `lab/cloudflare.py`, `lab/opnsense.py`
 
 ### 11. Reset when a lab ends · in-progress · GA
 When a lab ends in the reservations app, the app sends a signed message to this lab.

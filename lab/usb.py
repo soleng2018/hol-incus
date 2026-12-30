@@ -75,7 +75,8 @@ def read(config: Config) -> Reading:
         for name, mac in pod["usb_macs"].items():
             client = Client(project, name, mac.lower())
             if vm := vms.get((project, name)):
-                device = vm["expanded_devices"].get(DEVICE, {})
+                # A VM that is being made or deleted has no devices yet, or no longer.
+                device = (vm.get("expanded_devices") or {}).get(DEVICE, {})
                 client.status, client.seen = vm["status"], _guest_macs(vm.get("state"))
                 client.address = f"{device['busnum']}:{device['devnum']}" if device else ""
             clients.append(client)
@@ -138,8 +139,14 @@ class Watchdog:
     tried_macs: set[str] = field(default_factory=set)  # Every address that a try brought into a VM
 
     def run(self) -> None:
+        # Before it even looks: asking a VM for its state while it is being deleted can make the delete fail.
+        with locks.no_apply() as quiet:
+            if not quiet:
+                if self.dry_run:
+                    print("`apply` is running, so nothing was checked.")
+                return
+            self.reading = read(self.config)
         self.state.setdefault("clients", {})
-        self.reading = read(self.config)
         self._notice_a_restart()
         try:
             for pod in dict.fromkeys(client.pod for client in self.reading.clients):

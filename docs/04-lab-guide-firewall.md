@@ -5,8 +5,9 @@
 **Already set up for you:** routing to the Nile switches, DHCP, RADIUS, Internet access, and a disabled impairment pipe called `LAB_IMPAIR` that covers every uplink.
 
 ## Before you start: record a baseline
-1. On `win-wifi-1`, open Command Prompt and run `ipconfig`. Note the Wi-Fi address. Do the same on `win-wired-1`.
-2. From `win-wifi-1`, run both commands and note the average times:
+1. On `win-wired-1`, open **Wired sign in** on the desktop and sign in with a username and password from your instructor, or choose **Certificate (EAP-TLS)** and pick a user. It shows your address, or why you were refused. Your login is kept until you sign in again or the pod is reset.
+2. On `win-wifi-1`, open Command Prompt and run `ipconfig`. Note the Wi-Fi address. Do the same on `win-wired-1`.
+3. From `win-wifi-1`, run both commands and note the average times:
 
    ```
    ping -n 20 <address of win-wired-1>

@@ -24,6 +24,7 @@ Covers REQ-05, REQ-06, REQ-11, REQ-12 in `docs/01-requirements.md`.
 - **AC-6**: In OPNsense, Delay and Packet loss are both visible on a pipe, and a loss of 2 appears as `plr 0.02`.
 - **AC-7**: On every clone, the lab user has one client certificate with its private key for each RADIUS user marked `client_cert`. No client certificate is a trusted root, and no `.pfx` file is left on the disk.
 - **AC-8**: A clone with a lab MAC sets its own static management address at every start, with no gateway and no DNS. A clone with any other MAC keeps using DHCP.
+- **AC-9**: In a remote desktop session on a wired client, the shortcut **Wired sign in** asks for a username and password (EAP-PEAP) or for one of the desktop's client certificates (EAP-TLS), in a window of its own. A right login or certificate ends with the address of that user's segment, a refused one with the reason. No adapter settings and no administrator question are needed.
 
 ## Decision
 
@@ -53,13 +54,19 @@ See [rationale.md](rationale.md).
 | Certificates | Who gets a client certificate | `radius.users` with `client_cert: true` |
 | Certificates | Password of the `.pfx` files | `images.windows.password` |
 | Clone | Computer name | Random, from `clone-unattend.xml` |
+| Wired sign in | Trusted CA | Fingerprint of the CA certificate that the firewall uses (`tls_certs.ca_cert`, or the generated one). `labctl` passes it to the build in `settings.json`, and the build saves it in `C:\LabTools\system\radius-ca.txt` |
+| Wired sign in | Username and password, for EAP-PEAP | Typed by the student |
+| Wired sign in | Certificate, for EAP-TLS | Chosen by the student from the certificates in the personal store that the lab CA issued. Its common name is the username |
+| Wired sign in | Who is really signed in | The identity in event 15505. If it differs from the choice, the window reports a failure |
+| Wired sign in | Adapter | The one physical Ethernet adapter that is neither VirtIO nor Bluetooth. None or more than one: a message, and nothing is changed |
+| Wired sign in | Result | Windows' log `Microsoft-Windows-Wired-AutoConfig/Operational` since the adapter restarted: event 15505 is accepted, event 15514 is refused and carries the reason. Reason 0x50001 is skipped: Windows logs it while the settings change, just before a sign in that works. After 15505, the new DHCP address |
 | Clone | Management address | The last two numbers from its MAC (`02:4c:42:<pod>:01:<octet>`, in hex), the first two from `mgmt_vm_ip` |
 
 **Key invariants**:
 - OPNsense is never updated in place, because an update removes the packet loss patch.
 - No layer of the traffic separation relies on another.
 
-**Security model**: Images contain the lab user's password and the firewall API key. They stay in the server's `default` project and are never exported. The Windows image also holds the client certificates with their keys, which students can copy. So the CA must be used for this lab only. The CA key and the server key never leave `mgmt` and the firewall.
+**Security model**: Images contain the lab user's password and the firewall API key. They stay in the server's `default` project and are never exported. The Windows image also holds the client certificates with their keys, which students can copy. So the CA must be used for this lab only. The CA key and the server key never leave `mgmt` and the firewall. **Wired sign in** hands the typed password to Windows in a file in a new folder under the student's own `%TEMP%`, and deletes the folder even if Windows refuses it. It never writes the password to a log, and clears it from the window.
 
 **Critical test scenarios**: every step in [verify.md](verify.md), each tagged with its AC.
 
@@ -71,7 +78,7 @@ The lab tests two sign in methods. **EAP-PEAP**: the client checks the server ce
 1. If `radius.tls_certs` is empty, generate a lab CA and a server certificate with `openssl`. Generate once and reuse: new ones would mean a new Windows image. RSA 2048, 10 years. The server certificate has the usage Server Authentication and the DNS name `radius.<dhcp.domain>`.
 2. For each RADIUS user with `client_cert: true`, make a client certificate from that CA with the usage Client Authentication. **The common name is exactly the username**, because RADIUS looks up the segment by it.
 3. Put the CA certificate (never its key) in `<files_dir>/certs/`, and the client certificates in `<files_dir>/client-certs/<username>.pfx`.
-4. If the user supplies `tls_certs`, there is no CA key to sign with. They then supply the `.pfx` files too, protected with `images.windows.password`. Stop with a clear message if one is missing.
+4. If the user supplies `tls_certs`, `ca_cert` must hold exactly one root certificate, and it must have signed the server certificate directly. Stop with a clear message if not: Windows would refuse every sign in. There is no CA key to sign with. They then supply the `.pfx` files too, protected with `images.windows.password`. Stop with a clear message if one is missing.
 
 ### Windows (`win11-golden`)
 1. **Repack.** Put a copy of the ISO's `efi/microsoft/boot/efisys_noprompt.bin` at `overlay/efi/microsoft/boot/efisys.bin`. Without this, Setup waits for "press any key".
@@ -108,6 +115,19 @@ With any other MAC the script leaves DHCP on. The Windows image build and tempor
 
 RDP needs no gateway because `mgmt` is on the same subnet. With the dongle down, the client has no Internet at all. That is correct.
 
+### Wired sign in
+Windows shows its 802.1X questions (the login, and whether to trust the server) on the VM's own screen. A student in a remote desktop session never sees them, and the sign in waits until it fails. So the image brings its own window.
+
+1. `Wired-SignIn.ps1` lies in `C:\LabTools\system`. `First-Logon.ps1` registers it as the task `Wired sign in`, for the lab user with highest rights, and puts a shortcut on the public desktop that starts the task with `schtasks /run`. The task is interactive, has no trigger and runs once at a time. The window stays on top. This is why Windows asks no administrator question. It is done at the first sign in because the lab user does not exist earlier.
+2. The window asks for a username and a password, or for a certificate. Then the script:
+   - gives back the old address, so that an old address never looks like success
+   - sets a profile: EAP-TLS with the chosen certificate named by its fingerprint, or PEAP with MSCHAPv2, the typed login and never the Windows one, fast reconnect off (a resumed session can lose the segment, spec 0007). The server certificate must come from the lab CA, given by its SHA-1 fingerprint, and Windows never asks. The server's name is not checked, because the name in a certificate that you supply is unknown. Both use user authentication
+   - saves the login for this adapter and restarts the adapter, which also ends the pause of up to 20 minutes after a failure
+   - shows one of these: connected with the address, refused with the reason, accepted but no address after 40 seconds, or no answer after 75 seconds
+3. `First-Logon.ps1` puts the client certificates in the personal store of the system account too. In a remote desktop session, Windows signs in to the wired network for the VM's own screen, where nobody is signed in. It then finds a certificate only there. Without this, EAP-TLS fails with "certificate can't be found", also when set up by hand.
+4. No login is saved in the image or in `golden`. A student's login stays on the desktop, also after a restart, until the next sign in or a reset.
+5. One image serves every client, so Wi-Fi clients have the shortcut too. There it says that no wired adapter was found.
+
 ### OPNsense (`opnsense-golden`)
 1. Launch `images:freebsd/15.1` as a VM with `security.secureboot=false`. Install the FreeBSD Incus agent.
 2. Run `opnsense-bootstrap -y -f -r 26.7`. It reboots by itself; wait for it to return.
@@ -131,6 +151,7 @@ Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_di
 5. [x] OPNsense: bootstrap, plugins, patch, starting config, publish, satisfies **AC-1**, **AC-6**
 6. [x] Linux: copy the source image, satisfies **AC-1**
 7. [x] Windows: static management address from the MAC, in `Set-LabNetwork.ps1`, and a check of it in `Test-LabNetwork.ps1`, satisfies **AC-8**
+8. [x] Windows: `Wired-SignIn.ps1`, its task and its shortcut, satisfies **AC-9**
 
 ## Consequences
 
@@ -141,3 +162,10 @@ Publish as `<name>-<hash>`. The hash covers every input: ISO checksum, `files_di
 - The distrobuilder options we need are newer than its last release, so we build from source.
 - A new OPNsense release means checking the patch again.
 - Adding or removing a user with `client_cert: true` means a new Windows image.
+- Desktops that already run get **Wired sign in** only when they are built again, which deletes everything on them.
+- **Wired sign in** covers the wired port only.
+- Every program that runs as the system account can use the client certificates. They already are on a desktop whose user is an administrator, so this gives away nothing new.
+
+## Follow-up
+
+- [ ] Try an 802.1X sign in, with a password and with a certificate, on Wi-Fi inside a remote desktop session. If its questions are hidden too, let the same window cover Wi-Fi.

@@ -1,6 +1,7 @@
 import subprocess
 
 import pytest
+from conftest import supplied_certificates
 
 from lab import certs
 from lab.errors import LabError
@@ -90,13 +91,57 @@ def test_common_name_is_exactly_the_username(lab, tmp_path):
 
 def test_supplied_certificates_need_working_pfx_files(lab, tmp_path):
     certs.ensure(lab, tmp_path)
-    given = {"ca_cert": "ca.pem", "server_cert": "s.crt", "server_key": "s.key"}
-    lab["pod_template"]["opnsense"]["radius"]["tls_certs"] = given
-    (tmp_path / "ca.pem").write_text("the user's CA")
+    own = supply(lab, tmp_path)
     assert certs.problems(lab, tmp_path) == []
     (tmp_path / "assets/client-certs/employee.pfx").unlink()
     (tmp_path / "assets/client-certs/contractor.pfx").write_text("broken")
     missing, broken = certs.problems(lab, tmp_path)
     assert "certificate for employee" in missing and "cannot be opened" in broken
     certs.ensure(lab, tmp_path)
-    assert (tmp_path / "assets/certs" / certs.CA_NAME).read_text() == "the user's CA"
+    assert (tmp_path / "assets/certs" / certs.CA_NAME).read_text() == own["ca.pem"]
+
+
+def supply(lab, folder):
+    given = {"ca_cert": "ca.pem", "server_cert": "server.crt", "server_key": "server.key"}
+    lab["pod_template"]["opnsense"]["radius"]["tls_certs"] = given
+    for user in lab["pod_template"]["opnsense"]["radius"]["users"]:
+        pfx = folder / f"assets/client-certs/{user['username']}.pfx"
+        user["client_cert"] = pfx.is_file()
+    own = supplied_certificates()
+    for name, content in own.items():
+        (folder / name).write_text(content)
+    return own
+
+
+@pytest.mark.parametrize(
+    ("broken", "message"),
+    [
+        (lambda own: {"ca.pem": own["ca.pem"] * 2}, "must hold exactly one certificate"),
+        (lambda own: {"ca.pem": "not a certificate"}, "must hold exactly one certificate"),
+        (lambda own: {"ca.pem": own["server.crt"]}, "is not a valid root CA"),
+        (lambda own: {"server.crt": (certs.STORE / "server.crt").read_text()}, "was not signed directly by"),
+    ],
+)
+def test_supplied_ca_that_windows_could_not_use_is_refused(lab, tmp_path, broken, message):
+    """covers: 0005 AC-9"""
+    certs.ensure(lab, tmp_path)
+    own = supply(lab, tmp_path)
+    assert certs.problems(lab, tmp_path) == []
+    for name, content in broken(own).items():
+        (tmp_path / name).write_text(content)
+    (problem,) = certs.problems(lab, tmp_path)
+    assert message in problem
+
+
+def test_fingerprint_is_the_one_windows_shows(lab, tmp_path):
+    """covers: 0005 AC-9"""
+    certs.ensure(lab, tmp_path)
+    ca = certs.STORE / "ca.crt"
+    shown = openssl("x509", "-in", str(ca), "-noout", "-fingerprint", "-sha1")
+    assert certs.fingerprint(ca) == shown.strip().partition("=")[2].replace(":", "")
+
+
+def test_fingerprint_of_something_else_is_refused(tmp_path):
+    (tmp_path / "ca.pem").write_text("not a certificate")
+    with pytest.raises(LabError, match="not a certificate in PEM form"):
+        certs.fingerprint(tmp_path / "ca.pem")

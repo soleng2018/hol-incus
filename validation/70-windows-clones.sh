@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7, AC-8)
+# Are clones of the Windows image separate, ready and without a route out? (spec 0005: AC-2, AC-3, AC-7, AC-8, AC-9)
 #   ./70-windows-clones.sh IMAGE_ALIAS [--keep]    makes two temporary clones without dongles, on the management network
 #   --keep leaves them running, for checks by hand. The next run removes them
 # Run it on mgmt, with LAB_REMOTE=lab: the remote desktop check must come from there.
@@ -48,6 +48,10 @@ for n in 1 2; do
   check "Clone $n: private keys present ($keys)" test "${keys:-0}" -ge "$(wc -w <<<"$certs")"
   check "Clone $n: no client certificate is a trusted root" test "$(ps1 "$vm" "\$c='$certs'.Split(' '); @(Get-ChildItem Cert:\\LocalMachine\\Root | ? { \$c -contains \$_.Subject.Substring(3) }).Count")" = 0
   check "Clone $n: no .pfx on the disk" test "$(ps1 "$vm" '@(Get-ChildItem C:\ -Recurse -Force -Filter *.pfx -File -EA 0 | ? FullName -notlike "C:\Windows\WinSxS\*").Count')" = 0
+  check "Clone $n: the system account has the client certificates too: $certs" test "$(ps1 "$vm" '((Get-ChildItem Cert:\CurrentUser\My | ? HasPrivateKey | % { $_.Subject.Substring(3) } | Sort-Object) -join " ")')" = "$certs"
+  check "Clone $n: Wired sign in runs as $user without an administrator question" test "$(ps1 "$vm" "\$p=(Get-ScheduledTask 'Wired sign in').Principal; \$p.UserId.Split('\\')[-1] + ' ' + \$p.LogonType + ' ' + \$p.RunLevel")" = "$user Interactive Highest"
+  check "Clone $n: Wired sign in is on the desktop" test "$(ps1 "$vm" 'Test-Path "C:\Users\Public\Desktop\Wired sign in.lnk"')" = True
+  check "Clone $n: Wired sign in knows the lab CA" test "$(ps1 "$vm" 'Test-Path ("Cert:\LocalMachine\Root\" + (Get-Content C:\LabTools\system\radius-ca.txt -Raw).Trim())')" = True
   ip="$(incus query "$R/1.0/instances/$vm/state?project=$PROJ" | jq -r '[.network[]?.addresses[]? | select(.family=="inet" and (.address|startswith("10.")))][0].address')"
   check "Clone $n: remote desktop answers from mgmt ($ip)" timeout 5 bash -c "</dev/tcp/$ip/3389"
 done

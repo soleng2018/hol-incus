@@ -55,6 +55,18 @@ def one_pod(pod: str) -> Iterator[None]:
 
 
 @contextmanager
+def no_apply() -> Iterator[bool]:
+    """The same lock as `reading`, without waiting. Says whether it got it."""
+    with _open("global") as everything:
+        try:
+            fcntl.flock(everything, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+@contextmanager
 def free_pod(pod: str) -> Iterator[bool]:
     """The same locks as `one_pod`, without waiting. Says whether it got them."""
     with _open("global") as everything, _open(pod) as own:

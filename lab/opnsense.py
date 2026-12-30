@@ -17,10 +17,18 @@ from typing import Any
 import requests
 from urllib3.exceptions import InsecureRequestWarning
 
-from lab import certs, images, incus
+from lab import certs, cloudflare, images, incus
 from lab.errors import LabError
 
 Config = dict[str, Any]
+
+# The API has no call for the web page's own settings, so OPNsense's PHP reads and writes them.
+READ_WEB_NAMES = 'require_once "config.inc"; echo $config["system"]["webgui"]["althostnames"] ?? "";'
+WRITE_WEB_NAMES = (
+    'require_once "config.inc"; require_once "util.inc"; '
+    '$config["system"]["webgui"]["althostnames"] = $argv[1]; '
+    'if (write_config("labctl: name of the web page") === -1) { echo "config.xml was not saved"; exit(1); }'
+)
 
 GROUP = "SWITCH_ECMP"
 CORE = "LAB-CORE:"  # Marks the rules that nobody edits
@@ -216,6 +224,7 @@ def configure(config: Config, pod: dict[str, Any], base: Path, dry_run: bool = F
     _dhcp(firewall, config, ports)
     _radius(firewall, config, base)
     _student(firewall, config)
+    _web_name(firewall, config, pod)
     return firewall.changes
 
 
@@ -525,3 +534,17 @@ def _student(firewall: Firewall, config: Config) -> None:
     }
     calls = ("search", "get", "add", "set")
     firewall.items("auth/user", calls, "user", "name", [user], "student account", hidden=("password",))
+
+
+def _web_name(firewall: Firewall, config: Config, pod: dict[str, Any]) -> None:
+    """OPNsense refuses requests for names that it does not know. The check stays on, and one name is added."""
+    wanted, project = cloudflare.firewall_host(config, pod["id"]), f"{config['lab']['project_prefix']}{pod['id']}"
+    if incus.execute("opnsense", "php", "-r", READ_WEB_NAMES, project=project, timeout=60).strip() == wanted:
+        return
+    firewall.changes.append("web page: host name for remote access")
+    if firewall.dry_run:
+        return
+    incus.execute("opnsense", "php", "-r", WRITE_WEB_NAMES, "--", wanted, project=project, timeout=60)
+    # Last of all, because the API is part of the page that restarts.
+    incus.execute("opnsense", "configctl", "webgui", "restart", project=project, timeout=120)
+    wait(firewall.api)
