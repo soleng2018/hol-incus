@@ -14,10 +14,12 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Any
@@ -26,7 +28,7 @@ from urllib.parse import urlsplit
 import requests
 from urllib3.exceptions import InsecureRequestWarning
 
-from lab import cloudflare, golden, images, incus, locks, opnsense, tofu, usb
+from lab import cloudflare, golden, hook, images, incus, locks, opnsense, tofu, usb
 from lab.errors import LabError
 from lab.selftest import Failed, NotRun, Pod, Series, Test
 
@@ -767,6 +769,53 @@ def cloudflare_again(series: Series) -> str:
     return "nothing to change"
 
 
+def reset_messages(series: Series) -> str:
+    """As the reservations app would, but from mgmt, so without the service token. Resets the first pod."""
+    if "reset_hook" not in series.config:
+        raise NotRun("the config has no reset_hook section")
+    pod, secret = series.pods[0], series.config["reset_hook"]["signing_secret"]
+    local = f"http://{hook.ADDRESS[0]}:{hook.ADDRESS[1]}"
+
+    def call(path: str, body: bytes | None = None, signed: bool = True) -> tuple[int, dict[str, Any]]:
+        stamp = str(int(time.time()))
+        headers = {"X-HOL-Timestamp": stamp, "X-HOL-Signature": hook.sign(secret, stamp, body or path.encode())}
+        try:
+            answer = requests.request(
+                "POST" if body else "GET", local + path, data=body, headers=headers if signed else {}, timeout=5
+            )
+        except requests.RequestException as error:
+            raise Failed(f"the reset service does not answer: {type(error).__name__}") from error
+        return answer.status_code, answer.json()
+
+    def message(domain: str) -> tuple[str, bytes]:
+        name = str(uuid.uuid4())
+        content = {"event": "booking.ended", "deliveryId": name, "testbed": {"domain": domain}, "resetBy": None}
+        return name, json.dumps(content).encode()
+
+    expect(call("/health")[0] == 200, "the service to answer a signed call", call("/health")[0])
+    name, body = message(pod.settings["testbed_domain"])
+    expect(call("/resets", body, signed=False)[0] == 401, "an unsigned message to be refused", "it was not")
+    expect(call("/resets", message("unknown.invalid")[1])[0] == 404, "an unknown domain to be refused", "it was not")
+    expect(call(f"/resets/{name}")[0] == 404, "nothing saved by an unsigned message", "a job")
+    if cloudflare.enabled(series.config):
+        address = f"https://{series.config['reset_hook']['hostname']}/health"
+        try:
+            code = requests.get(address, timeout=30, allow_redirects=False).status_code
+        except requests.RequestException as error:
+            raise Failed(f"{address}: {type(error).__name__}") from error
+        expect(code in (302, 401, 403), "Cloudflare to refuse a call without the service token", code)
+
+    pod.signed_in = pod.on_wifi = ""
+    codes = [call("/resets", body)[0] for _ in range(2)]
+    expect(codes == [202, 200], "the message accepted once, and known the second time", codes)
+    end = time.monotonic() + 2 * golden.READY_SECONDS
+    while (job := call(f"/resets/{name}")[1])["state"] not in hook.FINAL and time.monotonic() < end:
+        time.sleep(3)
+    expect(job["state"] == hook.DONE, "the pod reset", f"{job['state']} {job['reason'] or ''}")
+    took = datetime.fromisoformat(job["finishedAt"]) - datetime.fromisoformat(job["startedAt"])
+    return f"unsigned and unknown messages refused, the same message twice reset {pod} once, in {took.seconds} s"
+
+
 # Resets
 
 
@@ -935,7 +984,7 @@ TESTS = [
     Test("C2", "Two clients of one network", two_clients, each=True, limit=1800, own_locks=True),
     Test("D1", "Published addresses ask for a sign in", published),
     Test("D2", "Compare with the Cloudflare account", cloudflare_again),
-    Test("D3", "Messages to the reset service", never="the reset service is not built yet (spec 0011)"),
+    Test("D3", "Messages to the reset service", reset_messages, limit=1500),
     Test("A10", "Reset one pod after a student", one_reset, limit=900, own_locks=True),
     Test("A11", "Another pod notices nothing", others_during_reset),
     Test("A12", "A dongle is lost as a reset starts", dongle_during_reset, limit=900, own_locks=True),

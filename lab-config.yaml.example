@@ -52,7 +52,7 @@ images:
 reset_hook:                               # Spec 0011: the reservations app calls this when a lab ends. Comment out until you use it
   hostname: "lab-hook.example.com"
   signing_secret: "REPLACE"               # Same value as in the reservations app. 16+ characters
-  access_service_token_id: "REPLACE"      # ID of the Cloudflare service token the app uses. Never its secret
+  access_service_token_id: "REPLACE"      # ID of the Cloudflare service token the app uses, like 1a2b3c4d-.... Not its Client ID, and never its secret
 
 self_test:
   after_fresh_install: true               # Spec 0012: tests the whole lab after the first apply on an empty server. Resets every pod several times, and detaches and returns dongles

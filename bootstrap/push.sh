@@ -23,7 +23,9 @@ if [ $assets = 1 ]; then
   for d in isos windows-assets certs; do if [ -d "$d" ]; then incus file push -r "$d" "$R$MGMT/opt/lab/"; fi; done
 fi
 incus exec "$R$MGMT" -- sh -ec '
-  cp /opt/lab/bootstrap/systemd/usb-watchdog.* /etc/systemd/system/; systemctl daemon-reload
+  cp /opt/lab/bootstrap/systemd/* /etc/systemd/system/; systemctl daemon-reload
+  # Only if labctl apply started it. A reset that this cuts off starts again.
+  systemctl try-restart reset-hook.service
   [ '$watchdog' = 0 ] || systemctl enable -q --now usb-watchdog.timer
   echo "USB watchdog: $(systemctl is-active usb-watchdog.timer || true)"' </dev/null
 echo "Done."

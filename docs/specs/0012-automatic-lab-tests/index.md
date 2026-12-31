@@ -164,7 +164,7 @@ Without the section, nothing runs. `labctl` refuses settings that it does not kn
 2. [x] One pod, group A without the resets, satisfies **AC-4**, **AC-5**, **AC-9**
 3. [x] Resets, with all pods at once, and the final clean up, satisfies **AC-6**, **AC-7**
 4. [x] Group B, with the sign in scripts moved into this repository, satisfies **AC-4**, **AC-5**, **AC-8**
-5. [x] Group D without D3, satisfies **AC-4**, **AC-5**
+5. [x] Group D. D3 needs the `reset_hook` section, satisfies **AC-4**, **AC-5**
 6. [x] Group C. A pod without `wifi_ssid` reports NOT RUN. C4 also needs a Nile segment on `192.168.18.0/24` and a user for it, satisfies **AC-4**
 
 ## Consequences

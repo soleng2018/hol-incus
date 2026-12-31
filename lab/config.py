@@ -147,6 +147,21 @@ def _rule_problems(config: Config) -> Iterator[str]:
     yield from _user_problems(config["pod_template"]["opnsense"]["radius"]["users"])
     if "cloudflare" in config:
         yield from _cloudflare_problems(config)
+    if "reset_hook" in config:
+        yield from _hook_problems(config)
+
+
+def _hook_problems(config: Config) -> Iterator[str]:
+    if "cloudflare" not in config:
+        yield "reset_hook: needs the cloudflare section, because that is how the reservations app reaches it"
+        return
+    name, _, zone = config["reset_hook"]["hostname"].partition(".")
+    site, domain = config["cloudflare"]["site"], config["cloudflare"]["base_domain"]
+    if zone != domain:
+        # Cloudflare's certificate covers one level only.
+        yield f"reset_hook.hostname: must be one name directly under {domain}, for example {site}-hook.{domain}"
+    if name.startswith(f"{site}-pod"):
+        yield f"reset_hook.hostname: names that start with {site}-pod belong to the pods"
 
 
 def _pod_problems(config: Config) -> Iterator[str]:

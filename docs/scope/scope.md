@@ -165,14 +165,14 @@ When a lab ends in the reservations app, the app sends a signed message to this 
 **Done when:** a lab that ends in the app leads to a clean pod within 11 minutes, or the app can see that it failed.
 - [x] Design it (spec): `/architect reset when a lab ends`
 - [ ] Build it: `/develop reset when a lab ends`
-   - [ ] Verify, match and save messages (AC-1, 3, 4, 7)
-   - [ ] Run resets, retry and report the state (AC-2, 5, 6, 8, 10)
+   - [x] Verify, match and save messages (AC-1, 3, 4, 7)
+   - [x] Run resets, retry and report the state (AC-2, 5, 6, 8, 10)
    - [ ] Service token, then go live with the app (AC-1, 9)
 - [ ] Verify it: `/check verify reset when a lab ends`
 - [ ] Test it: `/test reset when a lab ends`
 - [ ] Review it: `/check review reset when a lab ends`
 - [ ] Document it: `/document reset when a lab ends`
-Spec [0011](../specs/0011-reservation-reset-hook/index.md) · code (filled by /develop)
+Spec [0011](../specs/0011-reservation-reset-hook/index.md) · code in `lab/hook.py`, `lab/cloudflare.py`, `bootstrap/systemd/reset-hook.service`
 
 ## Slice 4: Moving to a bigger server
 

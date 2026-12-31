@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lab import certs, cli, cloudflare, golden, images, incus, locks, opnsense, selftest, tofu, usb
+from lab import certs, cli, cloudflare, golden, hook, images, incus, locks, opnsense, selftest, tofu, usb
 from lab.cli import EXIT_FAILED, EXIT_NO_TIME, build_parser, main, usb_check
 from lab.errors import LabError
 
@@ -50,6 +50,7 @@ def lab(settings, write, server, monkeypatch, tmp_path):
         opnsense, "configure", lambda _, pod, *rest, dry_run: lab.firewalls.append((pod["id"], dry_run)) or []
     )
     lab.clouds = []
+    monkeypatch.setattr(hook, "switch", lambda *_: None)
     monkeypatch.setattr(cloudflare, "check", lambda *_: None)
     monkeypatch.setattr(cloudflare, "links", lambda _: [(1, "opnsense", "https://dev-pod1-fw.example.com")])
     monkeypatch.setattr(

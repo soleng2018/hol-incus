@@ -100,13 +100,14 @@ def cloud(monkeypatch, tmp_path):
     monkeypatch.setattr(cloudflare, "UNIT_FILE", tmp_path / "units/tunnel.service")
     monkeypatch.setattr(images, "SECRETS", tmp_path / "secrets")
     fake.commands = []
-    monkeypatch.setattr(cloudflare, "_systemctl", lambda *args: fake.commands.append(args) or True)
+    monkeypatch.setattr(cloudflare, "systemctl", lambda *args: fake.commands.append(args) or True)
     return fake
 
 
 @pytest.fixture
 def lab(settings, cloud):
     settings["cloudflare"].update(site="dev", base_domain="example.com")
+    del settings["reset_hook"]  # Has its own tests at the end
     return settings
 
 
@@ -455,7 +456,59 @@ def test_bad_answers_become_errors_without_the_token(status, body, error, monkey
 
 
 def test_tunnel_that_does_not_start_publishes_no_new_name(lab, cloud, monkeypatch):
-    monkeypatch.setattr(cloudflare, "_systemctl", lambda *args: args[0] != "restart")
+    monkeypatch.setattr(cloudflare, "systemctl", lambda *args: args[0] != "restart")
     with pytest.raises(LabError, match="journalctl"):
         cloudflare.apply(lab)
     assert cloud.rows(RECORD) == {}
+
+
+# The reset service (spec 0011)
+
+
+@pytest.fixture
+def hooked(lab):
+    token = "11111111-2222-4333-8444-555555555555"  # noqa: S105
+    lab["reset_hook"] = {"hostname": "dev-hook.example.com", "access_service_token_id": token, "signing_secret": "x"}
+    return lab
+
+
+def test_reset_service_lets_in_one_service_token_and_no_person(hooked, cloud, capsys):
+    cloudflare.apply(hooked)
+    policy, app = cloud.rows(POLICY)["labctl-dev-reset-hook"], cloud.rows(APP)["labctl-dev-reset-hook"]
+    assert policy["decision"] == "non_identity"
+    assert policy["include"] == [{"service_token": {"token_id": "11111111-2222-4333-8444-555555555555"}}]
+    assert app["domain"] == "dev-hook.example.com" and [one["id"] for one in app["policies"]] == [policy["id"]]
+    rule = next(rule for rule in cloud.rules if rule.get("hostname") == "dev-hook.example.com")
+    assert rule["service"] == "http://127.0.0.1:8011"
+    # The tunnel checks once more that Cloudflare let the call in.
+    access = {"required": True, "teamName": "myteam", "audTag": [app["aud"]]}
+    assert rule["originRequest"] == {"access": access}
+    # No page of a pod uses this policy, and people are not shown the address.
+    others = [row for name, row in cloud.rows(APP).items() if name != "labctl-dev-reset-hook"]
+    assert others and all(policy["id"] not in [one["id"] for one in row["policies"]] for row in others)
+    assert not [link for link in cloudflare.links(hooked) if "hook" in link[2]]
+    changes = len(cloud.changes)
+    cloudflare.apply(hooked)
+    assert len(cloud.changes) == changes
+
+
+def test_reset_service_is_never_reachable_before_its_policy(hooked, cloud):
+    def look():
+        if "dev-hook.example.com" in cloud.rows(RECORD):
+            assert cloud.rows(APP)["labctl-dev-reset-hook"]["policies"]
+            assert any(rule.get("hostname") == "dev-hook.example.com" for rule in cloud.rules)
+
+    cloud.after_change = look
+    cloudflare.apply(hooked)
+    assert "dev-hook.example.com" in cloud.rows(RECORD)
+
+
+def test_reset_service_survives_an_apply_of_one_pod_and_goes_with_its_section(hooked, cloud):
+    cloudflare.apply(hooked)
+    cloudflare.apply(hooked, only=1)
+    assert any(rule.get("hostname") == "dev-hook.example.com" for rule in cloud.rules)
+    del hooked["reset_hook"]
+    cloudflare.apply(hooked)
+    assert "dev-hook.example.com" not in cloud.rows(RECORD)
+    assert "labctl-dev-reset-hook" not in {**cloud.rows(APP), **cloud.rows(POLICY)}
+    assert not any(rule.get("hostname") == "dev-hook.example.com" for rule in cloud.rules)

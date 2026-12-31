@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from lab import certs, cloudflare, config, golden, images, incus, labtests, locks, opnsense, selftest, tofu, usb
+from lab import certs, cloudflare, config, golden, hook, images, incus, labtests, locks, opnsense, selftest, tofu, usb
 from lab.errors import LabError
 
 DEFAULT_CONFIG = Path(__file__).parent.parent / "lab-config.yaml"
 
 EXIT_FAILED = 1  # 2 is argparse: bad usage
-EXIT_NO_TIME = 4
+EXIT_NOT_READY = hook.EXIT_NOT_READY  # Clean, but it did not come back
+EXIT_NO_TIME = hook.EXIT_NO_TIME
 
 RESET_MINUTES = 6
 
@@ -155,6 +156,7 @@ def _finish(settings: config.Config, args: argparse.Namespace, pod_id: int | Non
     problems = []
     for step in (
         lambda: _pods(settings, args),
+        lambda: hook.switch(settings, args.dry_run),
         lambda: cloudflare.apply(settings, pod_id, args.dry_run),
     ):
         try:
@@ -233,6 +235,7 @@ def reset(args: argparse.Namespace) -> int:
 
 
 def _reset(settings: config.Config, pod: str, by: datetime | None) -> int:
+    clean = False
     try:
         # The shared lock keeps `apply` away until the pod is ready. The pod's own ends earlier, for the watchdog.
         with locks.reading():
@@ -242,16 +245,18 @@ def _reset(settings: config.Config, pod: str, by: datetime | None) -> int:
                     print(f"{pod}: not reset, under {RESET_MINUTES} minutes left", file=sys.stderr)
                     return EXIT_NO_TIME
                 start = time.monotonic()
+                print(f"{pod}: {hook.STARTED}", flush=True)
                 unfinished = golden.reset(settings, pod)
                 print(f"{pod}: clean and restarted after {time.monotonic() - start:.0f} s", flush=True)
             for vm in unfinished:
                 print(f"{vm}: clean, but its last change is missing. Run labctl apply again", file=sys.stderr)
+            clean = True
             golden.wait_until_ready(settings, pod)
             print(f"{pod}: ready after {time.monotonic() - start:.0f} s", flush=True)
     except LabError as error:
         for problem in error.problems:
             print(f"Error: {problem}", file=sys.stderr)
-        return EXIT_FAILED
+        return EXIT_NOT_READY if clean else EXIT_FAILED
     return 0
 
 
@@ -293,6 +298,11 @@ def usb_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def reset_hook(args: argparse.Namespace) -> int:
+    hook.serve(args.config.resolve())
+    return 0
+
+
 def _time(text: str) -> datetime:
     time = datetime.fromisoformat(text)
     if time.tzinfo is None:
@@ -331,6 +341,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     add(commands, "status", status, "show pods, USB dongles, images and the links for people")
     add(commands, "validate", validate, "check lab-config.yaml without changing anything")
+
+    add(commands, "reset-hook", reset_hook, "wait for messages of the reservations app. The service runs this")
 
     dongles = commands.add_parser("usb", help="usb list: show each client's USB dongle", description="USB dongles")
     usb_commands = dongles.add_subparsers(title="commands", metavar="COMMAND", required=True)

@@ -75,6 +75,19 @@ BAD = {
         lambda c: c["pods"][1].update(testbed_domain="NileWorkshop-1.com"),
         "testbed_domain nileworkshop-1.com is used twice",
     ),
+    "hook without cloudflare": (lambda c: c.pop("cloudflare"), "reset_hook: needs the cloudflare section"),
+    "hook in another zone": (
+        lambda c: c["reset_hook"].update(hostname="a.b.example.com"),
+        "reset_hook.hostname: must be one name directly under example.com",
+    ),
+    "hook with the name of a pod": (
+        lambda c: c["reset_hook"].update(hostname=c["cloudflare"]["site"] + "-pod1-fw.example.com"),
+        "belong to the pods",
+    ),
+    "client id instead of token id": (
+        lambda c: c["reset_hook"].update(access_service_token_id="0123abcd.access"),  # noqa: S106
+        "reset_hook.access_service_token_id: wrong format",
+    ),
     "hook without domain": (lambda c: c["pods"][1].pop("testbed_domain"), "every pod needs a testbed_domain"),
     "infra overlaps dhcp": (
         lambda c: firewall(c).update(nile_infra_subnets=["192.168.0.0/16"]),

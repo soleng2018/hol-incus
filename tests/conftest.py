@@ -24,6 +24,7 @@ def fill(value, key=""):
             "trunk_mac": "02:00:00:00:00:02",
             "usb_ids": "0bda:8153",
             "nile_infra_subnets": "172.20.0.0/24",
+            "access_service_token_id": "11111111-2222-4333-8444-555555555555",
         }.get(key, "filled-in-secret-value")
     return value
 

@@ -1,7 +1,7 @@
 # 0011. Reset a pod when a lab ends
 
 **Date**: 2026-12-28
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -48,7 +48,7 @@ See [rationale.md](rationale.md).
 |---|---|---|
 | Verify | Secret | `reset_hook.signing_secret`, the same value as in the reservations app |
 | Match | Pod | `testbed.domain` against `pods[].testbed_domain` |
-| Schedule | Latest finish | `resetBy` in the message, `null` means nobody is booked |
+| Schedule | Latest finish | `resetBy` in the message. `null` means nobody is booked: then 20 minutes after the message arrived |
 | Repeat check | Seen deliveries | `/var/lib/labctl/reset-jobs/<delivery id>.json`, kept 7 days |
 | Access | Service token allowed in | `reset_hook.access_service_token_id` |
 | Status | State, reason and times | The saved job file |
@@ -119,23 +119,23 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 4. **Match the pod** by `testbed.domain` against `pods[].testbed_domain`. The app sends calls only for testbeds that an admin switched on, so an unknown domain is a setup mistake and gets `404`.
 5. **Answer at once**, after saving the job to disk. The app gives up after 5 seconds.
 6. **Run** `labctl reset --pod podN --by <resetBy>`. Different pods can run together; the same pod never twice at once.
-7. **`resetBy`** is when the next student is let in (`null`: nobody booked). If under 6 minutes remain when the job gets its turn, do not start: the state becomes `skipped`, reason `no_time`. A dirty pod is better than a reset under a student.
+7. **`resetBy`** is when the next student is let in (`null`: nobody booked). Without it the limit is 20 minutes after the message arrived, because somebody may book in the meantime (user's decision, 2026-12-31). If under 6 minutes remain when the job gets its turn, do not start: the state becomes `skipped`, reason `no_time`. A dirty pod is better than a reset under a student.
 8. **Retry once** if the pod is not ready (spec 0009, step 5) and at least 6 minutes remain. Then the state is `failed`.
-9. **No alerts from here.** The app reads the state and emails the owner. This service only logs.
+9. **No alerts from here.** The app reads the state and emails the admin for `failed`, `skipped` and no answer. It must be the app, because this server may be the part that is down. This service only logs.
 10. Saved jobs survive a restart of `mgmt`. Never log a secret, a signature or a token.
 
 ### Setup order
-1. In Cloudflare, create a service token named `hol-reservations` and put its ID in `reset_hook.access_service_token_id`. The token's secret goes only into the reservations app, never into this repository.
+1. In Cloudflare, create a service token named `hol-reservations` and put its ID in `reset_hook.access_service_token_id`. The token's secret goes only into the reservations app, never into this repository. It lasts one year: resets stop when it expires. After the first `apply`, Cloudflare may still refuse a few correct calls for about two minutes.
 2. Set `testbed_domain` for each pod and deploy `reset-hook`. `labctl apply` creates the Access application and its policy.
 3. In the app, save the address `https://<reset_hook.hostname>/resets`, the service token and the signing secret. Run its connection check.
 4. Switch lab reset on for one testbed, try it, then switch on the rest.
 
 ## Build plan
 
-1. [ ] Signature check against the test vector, satisfies **AC-1**
-2. [ ] Save, answer and ignore repeats or unknown domains, satisfies **AC-3**, **AC-4**, **AC-7**
-3. [ ] Run `labctl reset` with the time limit, satisfies **AC-2**, **AC-5**, **AC-8**
-4. [ ] Retry, status and health calls, satisfies **AC-5**, **AC-6**, **AC-10**
+1. [x] Signature check against the test vector, satisfies **AC-1**
+2. [x] Save, answer and ignore repeats or unknown domains, satisfies **AC-3**, **AC-4**, **AC-7**
+3. [x] Run `labctl reset` with the time limit, satisfies **AC-2**, **AC-5**, **AC-8**
+4. [x] Retry, status and health calls, satisfies **AC-5**, **AC-6**, **AC-10**
 5. [ ] Publish the host name behind the service token, then turn it on in the app, satisfies **AC-1**, **AC-2**, **AC-9**
 
 ## Consequences

@@ -47,6 +47,9 @@ RestartSec=5
 WantedBy=multi-user.target
 """
 
+HOOK = "reset-hook"  # Spec 0011
+HOOK_ADDRESS = "127.0.0.1:8011"
+
 NEW = "(new)"  # Stands for the ID of something that a dry run did not create
 DESKTOP_RECORD = "240.0.0.0"  # Never used: Cloudflare answers for the name itself
 NOTHING_ELSE = {"service": "http_status:404"}
@@ -127,12 +130,14 @@ class Page:
     name: str
     address: str
     client: str = ""  # Empty for the firewall page
+    host: str = ""  # Set for the reset service, whose name the config gives. No person signs in there
 
 
 @dataclass
 class Wanted:
     pages: list[Page] = field(default_factory=list)
     groups: dict[int, list[str]] = field(default_factory=dict)  # Who may enter each pod
+    service_token: str = ""  # ID of the only thing that may reach the reset service
 
 
 def matches(live: Any, wanted: Any) -> bool:
@@ -175,6 +180,9 @@ def _wanted(config: Config, only: int | None = None) -> Wanted:
         for client in config["pod_template"]["clients"]:
             address = str(network[number * 256 + client["mgmt_host_octet"]])
             wanted.pages.append(Page(number, f"pod{number}-{client['name']}", address, client["name"]))
+    if "reset_hook" in config and only is None:
+        wanted.service_token = config["reset_hook"]["access_service_token_id"]
+        wanted.pages.append(Page(0, HOOK, HOOK_ADDRESS, host=config["reset_hook"]["hostname"]))
     return wanted
 
 
@@ -196,7 +204,7 @@ class Account:
         self._live: dict[Kind, list[Row]] = {}
 
     def host(self, page: Page) -> str:
-        return f"{self.site}-{page.name}.{self.domain}"
+        return page.host or f"{self.site}-{page.name}.{self.domain}"
 
     def path(self, kind: Kind, row: Row | None = None) -> str:
         return kind.path.format(**self.ids) + (f"/{row['id']}" if row else "")
@@ -353,6 +361,8 @@ class Account:
             self.drop_others(ROUTE, {f"{page.address}/32" for page in desktops})
 
         policies = {pod: self._policy(pod, groups, login) for pod, groups in wanted.groups.items()}
+        if wanted.service_token:
+            policies[0] = self._service_policy(wanted.service_token)
         apps = {page: self._app(page, policies[page.pod], login) for page in wanted.pages}
         for page in desktops:
             route = {"network": f"{page.address}/32", "comment": self.label}
@@ -380,7 +390,7 @@ class Account:
         if whole:
             # Last, so that nothing loses its sign in while it can still be reached.
             self.drop_others(APP, {f"{self.label}-{page.name}" for page in wanted.pages})
-            self.drop_others(POLICY, {f"{self.label}-pod{pod}" for pod in wanted.groups})
+            self.drop_others(POLICY, {policy["name"] for policy in policies.values()})
             self.drop_others(TUNNEL, {self.label})
             self.drop_others(NETWORK, {self.label})
 
@@ -397,6 +407,12 @@ class Account:
         body = {"name": f"{self.label}-pod{pod}", "decision": "allow", "include": include, "exclude": [], "require": []}
         return self.put(POLICY, body | {"connection_rules": {"rdp": clipboard}})
 
+    def _service_policy(self, token: str) -> Row:
+        """Lets in one service token, and never a person."""
+        include = [{"service_token": {"token_id": token}}]
+        body = {"name": f"{self.label}-{HOOK}", "decision": "non_identity", "include": include}
+        return self.put(POLICY, body | {"exclude": [], "require": []})
+
     def _app(self, page: Page, policy: Row, login: str) -> Row:
         host, name = self.host(page), f"{self.label}-{page.name}"
         body = {
@@ -409,6 +425,8 @@ class Account:
             "session_duration": "24h",
             "policies": [{"id": policy["id"], "precedence": 1}],
         }
+        if page.host:
+            body |= {"auto_redirect_to_identity": False, "app_launcher_visible": False}
         if page.client:
             attributes = {"target_attributes": {"hostname": [name]}}
             body["target_criteria"] = [{"port": 3389, "protocol": "RDP", "include": attributes}]
@@ -417,6 +435,12 @@ class Account:
     def _rule(self, page: Page, app: Row, team: str) -> Row:
         # The firewall makes its own certificate. cloudflared checks the sign in once more.
         access = {"required": True, "teamName": team, "audTag": [app["aud"]]}
+        if page.host:
+            return {
+                "hostname": page.host,
+                "service": f"http://{page.address}",
+                "originRequest": {"access": access},
+            }
         return {
             "hostname": self.host(page),
             "service": f"https://{page.address}",
@@ -447,7 +471,7 @@ def _token_file() -> Path:
     return images.SECRETS / "cloudflared-token"
 
 
-def _systemctl(*args: str) -> bool:
+def systemctl(*args: str) -> bool:
     try:
         # Fixed program, no shell.
         result = subprocess.run(  # noqa: S603
@@ -484,7 +508,7 @@ def start_service(token: str | None, dry_run: bool) -> list[str]:
     """Runs cloudflared with this token, and restarts it only when something changed. No token: not known yet."""
     unit = UNIT.format(token_file=_token_file())
     wrong_unit, wrong_token = _read(UNIT_FILE) != unit, token is None or _read(_token_file()) != token
-    if not (wrong_unit or wrong_token) and _systemctl("is-active", "--quiet", SERVICE):
+    if not (wrong_unit or wrong_token) and systemctl("is-active", "--quiet", SERVICE):
         return []
     if not dry_run:
         if token is None:
@@ -493,9 +517,9 @@ def start_service(token: str | None, dry_run: bool) -> list[str]:
             _write(_token_file(), token, 0o600)
         if wrong_unit:
             _write(UNIT_FILE, unit, 0o644)
-        _systemctl("daemon-reload")
+        systemctl("daemon-reload")
         # Ready only once the tunnel is connected, because cloudflared tells systemd so.
-        if not (_systemctl("enable", SERVICE) and _systemctl("restart", SERVICE)):
+        if not (systemctl("enable", SERVICE) and systemctl("restart", SERVICE)):
             raise LabError(f"the tunnel does not start. See: journalctl -u {SERVICE}")
     return [f"service {SERVICE} on mgmt"]
 
@@ -504,11 +528,11 @@ def stop_service(dry_run: bool) -> list[str]:
     if _read(UNIT_FILE) is None and _read(_token_file()) is None:
         return []
     if not dry_run:
-        if UNIT_FILE.exists() and not _systemctl("disable", "--now", SERVICE):
+        if UNIT_FILE.exists() and not systemctl("disable", "--now", SERVICE):
             raise LabError(f"the tunnel does not stop. See: systemctl status {SERVICE}")
         UNIT_FILE.unlink(missing_ok=True)
         _token_file().unlink(missing_ok=True)
-        _systemctl("daemon-reload")
+        systemctl("daemon-reload")
     return [f"service {SERVICE} on mgmt"]
 
 
@@ -595,6 +619,8 @@ def links(config: Config) -> list[tuple[int, str, str]]:
     except LabError:
         network, published, missing = None, set(), "unknown"
     for page in _wanted(config).pages:
+        if page.host:
+            continue  # Not for people
         name = f"{settings['site']}-{page.name}.{settings['base_domain']}"
         host = f"https://{name}"
         if network is None or name not in published:

@@ -58,9 +58,10 @@ SCHEMA = _object(
             optional={"enabled": {"type": "boolean"}, "login_provider": TEXT},
         ),
         "reset_hook": _object(
-            hostname=TEXT,
+            hostname={"type": "string", "pattern": r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9-]+)+$"},
             signing_secret={"type": "string", "minLength": 16},
-            access_service_token_id=TEXT,
+            # The ID itself, not the Client ID, which ends in ".access".
+            access_service_token_id={"type": "string", "pattern": r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
         ),
         "self_test": _object(after_fresh_install={"type": "boolean"}),
     },
