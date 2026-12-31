@@ -22,6 +22,7 @@ _These are recommendations to keep the build orderly. Two things are not optiona
 | 9 | Golden state and reset | Slice 2 | in-progress |
 | 10 | Remote access | Slice 3 | in-progress |
 | 11 | Reset when a lab ends | Slice 3 | in-progress |
+| 12 | Automatic tests on a fresh install | Slice 4 | in-progress |
 
 ## Foundations
 
@@ -161,7 +162,7 @@ Spec [0010](../specs/0010-cloudflare-access/index.md) · code in `lab/cloudflare
 
 ### 11. Reset when a lab ends · in-progress · GA
 When a lab ends in the reservations app, the app sends a signed message to this lab.
-**Done when:** a lab that ends in the app leads to a clean pod within 6 minutes, or the app can see that it failed.
+**Done when:** a lab that ends in the app leads to a clean pod within 11 minutes, or the app can see that it failed.
 - [x] Design it (spec): `/architect reset when a lab ends`
 - [ ] Build it: `/develop reset when a lab ends`
    - [ ] Verify, match and save messages (AC-1, 3, 4, 7)
@@ -172,6 +173,20 @@ When a lab ends in the reservations app, the app sends a signed message to this 
 - [ ] Review it: `/check review reset when a lab ends`
 - [ ] Document it: `/document reset when a lab ends`
 Spec [0011](../specs/0011-reservation-reset-hook/index.md) · code (filled by /develop)
+
+## Slice 4: Moving to a bigger server
+
+### 12. Automatic tests on a fresh install · in-progress
+One line in the config makes the lab test itself after a fresh install, including a reset of all pods at once.
+**Done when:** a new server ends its first install with a report of what passed, failed and did not run.
+- [x] Design it (spec): `/architect automatic tests on a fresh install`
+- [ ] Build it: `/develop automatic tests on a fresh install`
+   - [x] Config line, command and report (AC-1..4)
+   - [x] Tests without Nile, and all resets (AC-5..7, 9)
+   - [x] Tests with Nile and Cloudflare (AC-4, 5, 8)
+- [ ] Verify it: `/check verify automatic tests on a fresh install`
+- [ ] Test it: `/test automatic tests on a fresh install`
+Spec [0012](../specs/0012-automatic-lab-tests/index.md) · code in `lab/selftest.py`, `lab/labtests.py`
 
 ## Deferred
 Out of scope for the current build, kept so the plan stays honest.

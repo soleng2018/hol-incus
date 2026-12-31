@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from lab import incus, opnsense, usb
+from lab import incus, locks, opnsense, usb
 from lab.errors import LabError
 
 Config = dict[str, Any]
@@ -28,6 +28,7 @@ FIRST_START_SECONDS = 900  # A new Windows clone needs about 4 minutes
 CHECK_SECONDS = 180
 STOP_SECONDS = 540
 READY_SECONDS = 600
+NO_OSPF = "OSPF is not Full on"
 
 # Kea first, because it would write the leases again.
 FORGET_LEASES = """
@@ -77,11 +78,18 @@ class Vm:
 
     def start(self) -> None:
         if self.status() != "Running":
-            self.run("start")
+            with locks.disks(starting=True):
+                self.run("start")
 
     def kill(self) -> None:
         if self.status() != "Stopped":
-            self.run("stop", "--force")
+            try:
+                with locks.disks(starting=False):
+                    self.run("stop", "--force")
+            except LabError:
+                # Incus can report a disk that stays busy although the VM has stopped. The restore needs only that.
+                if self.status() != "Stopped":
+                    raise
 
 
 def in_pods(pods: list[str]) -> list[Vm]:
@@ -107,7 +115,8 @@ def recover(vm: Vm) -> bool:
 def restore(vm: Vm) -> None:
     """Leaves the VM stopped, in its clean state."""
     vm.kill()
-    vm.run("snapshot", "restore", GOLDEN)
+    with locks.disks(starting=False):
+        vm.run("snapshot", "restore", GOLDEN)
 
 
 def begin(vm: Vm) -> None:
@@ -177,14 +186,14 @@ def client(config: Config, pod: dict[str, Any], client: dict[str, Any]) -> bool:
 
 
 def _check_client(config: Config, pod: dict[str, Any], vm: Vm, client: dict[str, Any]) -> None:
-    address = _address(config, pod, client)
+    where = address(config, pod, client)
     _wait_for(vm, FIRST_START, FIRST_START_SECONDS)
     try:
-        _wait_for(vm, NETWORK_CHECK.replace("@ADDRESS@", address), CHECK_SECONDS, address)
+        _wait_for(vm, NETWORK_CHECK.replace("@ADDRESS@", where), CHECK_SECONDS, where)
     except LabError:
         # The network is set up at every start, so a second one may cure it.
         vm.run("restart", timeout=STOP_SECONDS)
-        _wait_for(vm, NETWORK_CHECK.replace("@ADDRESS@", address), CHECK_SECONDS, address)
+        _wait_for(vm, NETWORK_CHECK.replace("@ADDRESS@", where), CHECK_SECONDS, where)
 
 
 def _wait_for(vm: Vm, script: str, seconds: int, address: str = "") -> None:
@@ -252,16 +261,14 @@ def not_ready(config: Config, pod: str) -> list[str]:
     settings = next(entry for entry in config["pods"] if f"{config['lab']['project_prefix']}{entry['id']}" == pod)
     problems = []
     try:
-        rows = opnsense.connect(config, settings).post("quagga/diagnostics/search_ospfneighbor")["rows"]
-        # For example "vtnet1:172.16.0.1" and "Full/DR".
-        full = {row["ifaceName"].partition(":")[2] for row in rows if row["nbrState"].startswith("Full")}
+        full = full_uplinks(config, settings)
         for uplink in config["pod_template"]["opnsense"]["uplinks"]:
-            if str(ip_interface(uplink["ip"]).ip) not in full:
-                problems.append(f"OSPF is not Full on {uplink['name']}")
+            if uplink["name"] not in full:
+                problems.append(f"{NO_OSPF} {uplink['name']}")
     except LabError as error:
         problems.append(str(error))
     for client in config["pod_template"]["clients"]:
-        if not answers_rdp(_address(config, settings, client)):
+        if not answers_rdp(address(config, settings, client)):
             problems.append(f"{client['name']}: remote desktop does not answer")
     try:
         for client in usb.read(config).clients:
@@ -272,7 +279,16 @@ def not_ready(config: Config, pod: str) -> list[str]:
     return problems
 
 
-def _address(config: Config, pod: dict[str, Any], client: dict[str, Any]) -> str:
+def full_uplinks(config: Config, pod: dict[str, Any]) -> set[str]:
+    """Names of the uplinks on which a Nile switch is a complete OSPF neighbour."""
+    rows = opnsense.connect(config, pod).post("quagga/diagnostics/search_ospfneighbor")["rows"]
+    # For example "vtnet1:172.16.0.1" and "Full/DR".
+    full = {row["ifaceName"].partition(":")[2] for row in rows if row["nbrState"].startswith("Full")}
+    uplinks = config["pod_template"]["opnsense"]["uplinks"]
+    return {uplink["name"] for uplink in uplinks if str(ip_interface(uplink["ip"]).ip) in full}
+
+
+def address(config: Config, pod: dict[str, Any], client: dict[str, Any]) -> str:
     return str(ip_network(config["incus"]["mgmt_network"]["subnet"])[pod["id"] * 256 + client["mgmt_host_octet"]])
 
 

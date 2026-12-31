@@ -5,7 +5,7 @@
 
 ## Summary
 
-When a lab ends in the reservations app, the app sends a signed message to this lab. The pod is then reset before the next student is let in. The app then asks how the reset went, and emails the lab owner if it failed.
+When a lab ends in the reservations app, the app sends a signed message to this lab. Five minutes after the lab ends, at the same time as the app's Nile Portal reset, the pod is reset. It is ready before the next student is let in. The app then asks how the reset went, and emails the lab owner if it failed.
 
 ## Requirements
 
@@ -16,14 +16,14 @@ Covers REQ-16 in `docs/01-requirements.md`.
 
 **Acceptance criteria**:
 - **AC-1**: The test vector verifies. A changed byte, a missing signature or an old timestamp gets `401` and does nothing. A call without the Cloudflare service token never reaches the service.
-- **AC-2**: A lab that ends, or is cancelled while running, starts a reset within 2 minutes and has a clean, ready pod within 6.
+- **AC-2**: A lab that ends, or is cancelled while running, starts a reset between 5 and 7 minutes after it ends, and has a clean, ready pod within 11.
 - **AC-3**: A repeated delivery causes one reset.
 - **AC-4**: An unknown domain gets `404` and no reset.
 - **AC-5**: With too little time before the next student, no reset starts and the state is `skipped`.
 - **AC-6**: A failed reset is tried once more. The state is then `failed`, with a reason the app can read.
 - **AC-7**: A waiting job survives a restart of `mgmt`.
 - **AC-8**: Two pods can reset at the same time without affecting each other.
-- **AC-9**: The app's own Nile Portal reset still completes after a pod reset.
+- **AC-9**: The app's own Nile Portal reset still completes while the pod resets at the same time.
 - **AC-10**: The status call returns the true state while a reset waits, runs and ends.
 
 ## Decision
@@ -66,16 +66,17 @@ See [rationale.md](rationale.md).
 ### Flow
 
 ```text
-Lab ends -> reservations worker (within 1 min) -> signed POST -> Cloudflare Tunnel -> reset-hook on mgmt
+Lab ends -> reservations worker (5 min later) -> signed POST -> Cloudflare Tunnel -> reset-hook on mgmt
                                                                                           |
                                                           labctl reset --pod podN  <-------+
 ```
 
 | Minutes after the lab ends | What happens |
 | :--- | :--- |
-| 0 to 1 | The app removes the student's access and sends the call |
-| 1 to 5 | Pod reset. The Nile switches lose the Internet while OPNsense restarts, then return |
-| 5 | The app starts its own Nile Portal reset, which cleans the Nile tenant |
+| 0 to 1 | The app removes the student's access |
+| 5 | The app sends the call and starts its own Nile Portal reset, which cleans the Nile tenant. Neither waits for the other |
+| 5 to 7 | Pod reset. About 85 seconds for one pod on the development server. The Nile switches lose the Internet while OPNsense restarts, then return |
+| 11 | Latest time for a ready pod (AC-2) |
 | 25 | The next student is let in |
 
 The app needs its lab reset feature first. Today it sends only early cancels and moves, and it cannot send a Cloudflare service token.
@@ -107,7 +108,7 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 
 `POST` (`200`, `202`) and the status call return the same JSON:
 ```json
-{"deliveryId":"11111111-1111-4111-8111-111111111111","state":"failed","reason":"not_ready","startedAt":"2027-01-04T18:01:00.000Z","finishedAt":"2027-01-04T18:12:00.000Z"}
+{"deliveryId":"11111111-1111-4111-8111-111111111111","state":"failed","reason":"not_ready","startedAt":"2027-01-04T18:06:00.000Z","finishedAt":"2027-01-04T18:17:00.000Z"}
 ```
 - `state`: `waiting`, `running`, `done`, `failed` or `skipped`. The last three are final.
 - `reason`: `null`, or one of `not_ready` (the pod did not come back), `no_time` (too close to the next student) or `error`.

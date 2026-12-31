@@ -46,7 +46,8 @@ CPU = _integer(1, 256)
 MAYBE_PATH = {"type": ["string", "null"]}
 
 SCHEMA = _object(
-    # Leave a section out until its feature is wanted: remote access (spec 0010) and the reset hook (spec 0011).
+    # Leave a section out until its feature is wanted: remote access (spec 0010), the reset hook (spec 0011)
+    # and the automatic tests (spec 0012).
     optional={
         "cloudflare": _object(
             api_token=TEXT,
@@ -61,6 +62,7 @@ SCHEMA = _object(
             signing_secret={"type": "string", "minLength": 16},
             access_service_token_id=TEXT,
         ),
+        "self_test": _object(after_fresh_install={"type": "boolean"}),
     },
     incus=_object(
         endpoint={"type": "string", "pattern": r"^https://[^/]+$"},
@@ -163,7 +165,7 @@ SCHEMA = _object(
             id=_integer(1, 254),
             uplink_vlans=_list(_integer(1, 4094)),
             usb_macs={"type": "object", "additionalProperties": MAC},
-            optional={"testbed_domain": TEXT},
+            optional={"testbed_domain": TEXT, "wifi_ssid": {"type": "string", "minLength": 1, "maxLength": 32}},
         )
     ),
 )

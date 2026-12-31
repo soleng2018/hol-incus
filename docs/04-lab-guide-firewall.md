@@ -18,6 +18,8 @@
 
    The Internet answers. Note its average time. The other client does **not** answer. That is correct.
 
+   **The first ping to a new address usually shows `Request timed out`.** It is lost before it reaches your firewall, most likely while the Nile network sets up the new connection. It is not a blocked connection and not packet loss. Run the command again and use the second result. If **every** ping times out, the traffic really is blocked.
+
 ## Exercise 1: Let clients in one network reach each other
 Both clients are in `192.168.19.0/24`, yet they cannot reach each other. Nile sends all client traffic to the firewall, even between two clients in the same network, and no rule allows it.
 

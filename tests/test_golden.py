@@ -1,10 +1,11 @@
 """Clean states against a made up server, stopped after every single command (spec 0009)."""
 
 import base64
+import fcntl
 
 import pytest
 
-from lab import golden, incus, opnsense, tofu, usb
+from lab import golden, incus, locks, opnsense, tofu, usb
 from lab.errors import LabError
 
 
@@ -70,6 +71,7 @@ def server(settings, monkeypatch, tmp_path):
     monkeypatch.setattr(incus, "run", fake.run)
     monkeypatch.setattr(incus, "execute", fake.execute)
     monkeypatch.setattr(golden, "UNFINISHED", tmp_path / "refresh")
+    monkeypatch.setattr(locks, "LOCK_DIR", tmp_path / "locks")
     monkeypatch.setattr(golden, "answers_rdp", lambda _: True)
     monkeypatch.setattr(golden.time, "sleep", lambda _: None)
     fake.wanted = "config-1"
@@ -182,6 +184,49 @@ def test_reset_cleans_every_vm_and_starts_the_firewall_first(settings, server, a
     starts = [command[1] for command in server.commands if command[0] == "start"]
     assert starts[0] == "lab:opnsense" and len(starts) == len(server.status)
     assert ("stop", "lab:opnsense", "--force") in server.commands
+
+
+def test_no_vm_starts_while_another_gives_its_disk_back(settings, server, monkeypatch, apply):
+    """A new VM could get the number of that disk, and Incus would wait 5 minutes for it."""
+    apply()
+    real, wrong = server.run, []
+
+    def run(*args, **options):
+        starting = args[0] == "start"
+        if starting or args[0] == "stop" or args[:2] == ("snapshot", "restore"):
+            with open(locks.LOCK_DIR / "disks.lock", "a") as file:
+                try:
+                    # A stop or a restore must keep starts away, a start must keep everything away.
+                    fcntl.flock(file, (fcntl.LOCK_SH if starting else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+                    wrong.append(args)
+                except BlockingIOError:
+                    pass
+        return real(*args, **options)
+
+    monkeypatch.setattr(incus, "run", run)
+    golden.reset(settings, "pod1")
+    assert wrong == []
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_busy_disk_only_matters_if_the_vm_still_runs(settings, server, monkeypatch, apply, stopped):
+    apply()
+    real = server.run
+
+    def run(*args, **options):
+        if args[0] == "stop" and args[1] == "lab:opnsense":
+            if stopped:
+                real(*args, **options)
+            raise LabError("Failed to deactivate zvol after 5m0s")
+        return real(*args, **options)
+
+    monkeypatch.setattr(incus, "run", run)
+    if stopped:
+        golden.reset(settings, "pod1")
+        assert set(server.status.values()) == {"Running"}
+    else:
+        with pytest.raises(LabError, match="deactivate zvol"):
+            golden.reset(settings, "pod1")
 
 
 def test_reset_touches_nothing_if_one_clean_state_is_missing(settings, server, apply):

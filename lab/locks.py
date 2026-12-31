@@ -1,4 +1,4 @@
-"""Two levels of locks, so that nothing touches a pod twice at once (spec 0004).
+"""Two levels of locks, so that nothing touches a pod twice at once (spec 0004). A third, `disks`, is held briefly.
 
 `apply` holds the global lock alone. `reset` shares it with other resets and holds its own pod's lock alone.
 The kernel drops a lock when its process ends, so a crash never leaves one behind.
@@ -77,3 +77,16 @@ def free_pod(pod: str) -> Iterator[bool]:
             yield False
             return
         yield True
+
+
+@contextmanager
+def disks(starting: bool) -> Iterator[None]:
+    """Keeps the start of a VM apart from every stop and restore, in all pods. Held only for that one command.
+
+    After a stop, Incus waits until the path of the disk, for example /dev/zd16, is gone. A VM that starts at that
+    moment can get the same number. Incus then waits 5 minutes for a disk that is in use, and the stop fails.
+    Stops and restores can run together. Starts go one by one, about a second each.
+    """
+    with _open("disks") as file:
+        fcntl.flock(file, fcntl.LOCK_EX if starting else fcntl.LOCK_SH)
+        yield

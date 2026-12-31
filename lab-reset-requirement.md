@@ -32,7 +32,7 @@ The existing call is a good base, but it has five gaps:
 
 ### When to reset
 - **R1.** A reset is requested when a lab ends at its booked time, is cancelled while running, or is moved while running. "Running" includes the 5 minutes of early access, as in spec 0029.
-- **R2.** The request goes out within 1 minute of the end.
+- **R2.** The request goes out 5 to 6 minutes after the end, at the same moment as the Nile Portal reset starts. This holds for early ends too.
 - **R3.** Each ended lab leads to exactly one reset, even after a worker restart or a retry.
 - **R4.** Cancelling or moving a lab that has not started requests nothing.
 - **R5.** If the worker was down when a lab ended, it catches up, for labs that ended in the last 24 hours. Labs that ended before the feature was switched on for that testbed are never reset.
@@ -72,14 +72,14 @@ Example with a lab that ends at 12:00 and the next one booked at 12:30.
 | Time | What happens |
 |---|---|
 | 12:00 | The learner loses access |
-| 12:00 to 12:01 | The app asks the lab server to reset the pod, with `resetBy` 12:25 |
-| about 12:05 | The pod is ready. The app reads `done` |
 | 12:05 | The Nile Portal reset starts, as today |
+| 12:05 to 12:06 | The app asks the lab server to reset the pod, with `resetBy` 12:25 |
+| about 12:08 | The pod is ready. The app reads `done` |
 | 12:15 | Last moment the app may send a reset request (R8) |
 | 12:19 | Last moment the lab server will start one (R9) |
 | 12:25 | The next learner is let in |
 
-The firewall restarts during a pod reset, so that pod's Nile switches lose the internet for a few minutes. Asking for the pod reset straight away means they are normally back before the portal reset begins.
+The firewall restarts during a pod reset, so that pod's Nile switches lose the internet for a few minutes. The portal reset runs in the Nile cloud at the same time and should not need the switches. Check this once on a real testbed.
 
 ## The lab server's API
 
@@ -136,8 +136,8 @@ The signed text is `<timestamp>.<raw body>` for `POST`, as today, and `<timestam
   "deliveryId": "11111111-1111-4111-8111-111111111111",
   "state": "failed",
   "reason": "not_ready",
-  "startedAt": "2027-01-04T18:01:00.000Z",
-  "finishedAt": "2027-01-04T18:12:00.000Z"
+  "startedAt": "2027-01-04T18:06:00.000Z",
+  "finishedAt": "2027-01-04T18:17:00.000Z"
 }
 ```
 

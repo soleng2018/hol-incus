@@ -28,7 +28,8 @@ foreach ($file in Get-ChildItem "$system\client-certs" -Filter *.pfx -ErrorActio
     Register-ScheduledTask -TaskName 'Lab Certificates' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
     $before = Get-Date
     Start-ScheduledTask -TaskName 'Lab Certificates'
-    foreach ($try in 1..120) {
+    # On a busy server, for example when all pods are new, this has taken more than 2 minutes.
+    foreach ($try in 1..600) {
         Start-Sleep -Seconds 1
         $info = Get-ScheduledTaskInfo -TaskName 'Lab Certificates'
         if ($info.LastRunTime -ge $before.AddSeconds(-2) -and (Get-ScheduledTask -TaskName 'Lab Certificates').State -ne 'Running') { break }

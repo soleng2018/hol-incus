@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from lab import certs, cloudflare, config, golden, images, incus, locks, opnsense, tofu, usb
+from lab import certs, cloudflare, config, golden, images, incus, labtests, locks, opnsense, selftest, tofu, usb
 from lab.errors import LabError
 
 DEFAULT_CONFIG = Path(__file__).parent.parent / "lab-config.yaml"
@@ -46,8 +46,9 @@ def apply(args: argparse.Namespace) -> int:
 
     pod_id = int(only) if only else None
 
+    test = selftest.expected(settings, args.dry_run)
     lock = locks.reading() if args.dry_run else locks.whole_lab()
-    with lock, tempfile.TemporaryDirectory(prefix="labctl-") as folder:
+    with lock, selftest.promise(test and not args.dry_run), tempfile.TemporaryDirectory(prefix="labctl-") as folder:
         try:
             cloudflare.check(settings, pod_id)
         except cloudflare.Unreachable as error:
@@ -68,6 +69,8 @@ def apply(args: argparse.Namespace) -> int:
             print("\n".join(f"  {vm}" for vm in lost))
         if args.dry_run:
             _finish(settings, args, pod_id)
+            if test:
+                print("The automatic tests would run after this install.")
             print("Dry run: nothing was changed.")
         elif lost and not args.confirm:
             raise LabError("stopped, nothing was changed. To go ahead, run the same command with --confirm")
@@ -82,7 +85,28 @@ def apply(args: argparse.Namespace) -> int:
                     vm.start()  # In its clean state. The next apply makes the change again
                 raise
             _finish(settings, args, pod_id)
+    if test and not args.dry_run:
+        print("The pods are built. Now the automatic tests of a fresh install (spec 0012).", flush=True)
+        try:
+            return selftest.run(settings, args.config.resolve(), labtests.TESTS)
+        finally:
+            selftest.PENDING.unlink(missing_ok=True)
     return 0
+
+
+def self_test(args: argparse.Namespace) -> int:
+    if args.list:
+        for test in labtests.TESTS:
+            print(f"{test.id:<4} {test.title}" + (f" (not run: {test.never})" if test.never else ""))
+        return 0
+    settings = config.load(args.config)
+    if not args.confirm:
+        pods = ", ".join(config.pod_names(settings))
+        raise LabError(
+            f"nothing was changed. The tests reset every pod several times ({pods}), so all student work is lost. "
+            "To go ahead, run the same command with --confirm"
+        )
+    return selftest.run(settings, args.config.resolve(), labtests.TESTS)
 
 
 def _change(
@@ -300,6 +324,10 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--by", type=_time, metavar="TIME", help=f"do not start with under {RESET_MINUTES} minutes left until TIME"
     )
+
+    command = add(commands, "selftest", self_test, "test the whole lab. Resets every pod. Needs --confirm")
+    command.add_argument("--confirm", action="store_true", help="allow every pod to be reset several times")
+    command.add_argument("--list", action="store_true", help="only show the tests")
 
     add(commands, "status", status, "show pods, USB dongles, images and the links for people")
     add(commands, "validate", validate, "check lab-config.yaml without changing anything")

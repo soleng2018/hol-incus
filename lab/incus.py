@@ -43,13 +43,14 @@ def run(*args: str, project: str = "default", stdin: str = "", timeout: int = 60
     return result.stdout
 
 
-def execute(vm: str, *command: str, project: str, timeout: int = 600) -> str:
-    """Runs a command inside a VM."""
+def execute(vm: str, *command: str, project: str, timeout: int = 600, stdin: str | None = None) -> str:
+    """Runs a command inside a VM. Secrets belong in stdin, because everybody can read a command line."""
+    given = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin}
     try:
         # Fixed program, no shell. "--" ends the options, so --project must come before it.
         result = subprocess.run(  # noqa: S603
             ["incus", "exec", f"{REMOTE}:{vm}", "--project", project, "--", *command],  # noqa: S607
-            stdin=subprocess.DEVNULL,
+            **given,
             capture_output=True,
             text=True,
             errors="replace",

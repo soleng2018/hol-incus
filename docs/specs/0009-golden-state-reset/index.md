@@ -22,6 +22,7 @@ Covers REQ-09 in `docs/01-requirements.md`.
 - **AC-4**: If `labctl` stops half way through a refresh, a valid `golden` still exists and the next run recovers.
 - **AC-5**: A refresh never saves anything a student left behind.
 - **AC-6**: After a reset, the one address DHCP scope is free.
+- **AC-7**: When all pods of the server are reset at the same moment, each one is ready within 6 minutes.
 
 ## Decision
 
@@ -75,6 +76,7 @@ The client VMs are part of `golden`: installed, configured and never used. Their
 4. **Reset:** take the pod's lock (spec 0004), force-stop all VMs in the pod in parallel (`stop --force`; a clean Windows shutdown can take minutes and the state is being discarded), restore, start OPNsense, then the clients.
    If an `apply` was not finished for this pod, the reset still cleans it, and says that `apply` must be run again. Until then the pod may have an old address.
 5. **Ready means usable**, not `RUNNING`: OSPF `Full` on every uplink, RDP answers from `mgmt`, and each client has its own dongle.
+6. **No VM starts while another one stops or is restored,** in any pod (`locks.disks`). After a stop, Incus 7.8 waits until the path of the disk, for example `/dev/zd16`, is gone. A VM that starts at that moment can get the same number, and Incus then waits 5 minutes for the wrong disk and reports `Failed to deactivate zvol`. Without this lock, resetting 2 pods together stalled in round 29. With it, 100 rounds had no stall. Starts go one by one.
 
 ## Build plan
 

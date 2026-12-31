@@ -1,5 +1,6 @@
 """Real processes and real file locks."""
 
+import fcntl
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,16 @@ def test_second_waits_and_says_so(first, second, hold):
 def test_runs_beside_a_reset(second, hold):
     hold("one_pod('pod1')")
     assert hold(second)[1] == "held\n"
+
+
+def test_vm_starts_wait_for_stops_but_stops_run_together(hold, tmp_path, monkeypatch):
+    monkeypatch.setattr(locks, "LOCK_DIR", tmp_path)
+    stop, _ = hold("disks(starting=False)")
+    assert hold("disks(starting=False)")[1] == "held\n"
+    # A start does not get it. Asked without waiting, because a start says nothing while it waits.
+    with (locks.LOCK_DIR / "disks.lock").open() as file, pytest.raises(BlockingIOError):
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    assert stop.poll() is None
 
 
 def test_lock_is_free_after_a_crash(hold):

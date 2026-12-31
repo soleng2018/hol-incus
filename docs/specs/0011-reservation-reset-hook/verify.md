@@ -2,8 +2,8 @@
 
 ## UI / manual
 
-- [ ] Book a 1 hour lab, leave files and a rule, let it end. Repeat with a cancelled lab → reset within 2 minutes, ready within 6, everything gone → AC-2
-- [ ] Check the app's Nile Portal reset run afterwards → completed → AC-9
+- [ ] Book a 1 hour lab, leave files and a rule, let it end. Repeat with a cancelled lab → reset starts 5 to 7 minutes after the end, ready within 11, everything gone → AC-2
+- [ ] Check the app's Nile Portal reset run, which ran at the same time as the pod reset → completed → AC-9
 
 ## Commands
 

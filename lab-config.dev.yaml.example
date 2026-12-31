@@ -56,6 +56,9 @@ reset_hook:                               # Spec 0011: the reservations app call
   signing_secret: "REPLACE"               # Same value as in the reservations app. 16+ characters
   access_service_token_id: "REPLACE"      # ID of the Cloudflare service token the app uses. Never its secret
 
+self_test:
+  after_fresh_install: true               # Spec 0012: tests the whole lab after the first apply on an empty server. Resets every pod several times, and detaches and returns dongles
+
 lab:
   project_prefix: "pod"                   # The number of pods is the number of entries under `pods`
 
@@ -119,12 +122,14 @@ usb_ids: ["REPLACE"]
 pods:
   - id: 1
     testbed_domain: "nileworkshop-1.com"  # The testbed's Domain in the reservations app
+    wifi_ssid: "Lab-Pod-1"             # The pod's 802.1X Wi-Fi network in the Nile Portal, exact. For the automatic tests. Leave it out to skip them
     uplink_vlans: [101, 102]              # One per uplink, in order
     usb_macs:                             # One per client: Wi-Fi and Ethernet dongles alike
       win-wifi-1: "aa:bb:cc:dd:ee:01"
       win-wired-1: "aa:bb:cc:dd:ee:03"
   - id: 2
     testbed_domain: "nileworkshop-2.com"
+    wifi_ssid: "Lab-Pod-2"
     uplink_vlans: [201, 202]
     usb_macs:
       win-wifi-1: "aa:bb:cc:dd:ee:04"

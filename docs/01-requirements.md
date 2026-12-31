@@ -22,3 +22,4 @@ Migrate a multi-pod networking hands-on lab (Nile NSB switches, RF-chamber APs, 
 | **REQ-14** | OPNsense provides the external DHCP. (Nile's own DHCP is a cloud service tunnelled from the switch; this project does not build or test it.) The scope `192.168.18.0/24` holds one address on purpose, so the second client fails. `192.168.19.0/24` is a normal scope. |
 | **REQ-15** | OSPF is configured on the firewall only. Nile adopts its timer values. |
 | **REQ-16** | When a lab ends in the reservations app, its pod is reset automatically before the next student is let in. |
+| **REQ-17** | A fresh install can test itself without a person, including a reset of all pods at the same moment. Tests that need a person are reported as not run. |

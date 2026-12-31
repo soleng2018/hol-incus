@@ -17,7 +17,7 @@
 ## Commands
 
 - [ ] OSPF neighbours and routes, with one switch and with two → `Full` everywhere, equal next hops on both sides → AC-1
-- [ ] Shut one uplink during a 100 flow test → recovers within the dead interval, other links carry flows → AC-2
+- [x] Shut one uplink during a 100 flow test → recovers within the dead interval, other links carry flows → AC-2
 - [x] Take a DHCP lease with each uplink as the only one up → works every time → AC-3
 - [ ] Ping before and after 100 ms delay → about +200 ms client to client, +100 ms to `8.8.8.8` → AC-6
 - [x] 500 pings to `8.8.8.8` at 10% loss, then with the pipe disabled → 6 to 14%, then 0% → AC-7

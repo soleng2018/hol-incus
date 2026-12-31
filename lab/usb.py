@@ -206,7 +206,8 @@ class Watchdog:
         if client.status == "Stopped":
             self._point(client, "")
             if not self.dry_run:
-                incus.run("start", f"{incus.REMOTE}:{client.name}", project=client.pod)
+                with locks.disks(starting=True):
+                    incus.run("start", f"{incus.REMOTE}:{client.name}", project=client.pod)
             self._say(f"{client.key}: started after a server restart")
         if not self.dry_run:
             self.state["to_start"].remove(client.key)

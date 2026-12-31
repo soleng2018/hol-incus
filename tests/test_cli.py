@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lab import certs, cli, cloudflare, golden, images, incus, locks, opnsense, tofu, usb
+from lab import certs, cli, cloudflare, golden, images, incus, locks, opnsense, selftest, tofu, usb
 from lab.cli import EXIT_FAILED, EXIT_NO_TIME, build_parser, main, usb_check
 from lab.errors import LabError
 
@@ -377,3 +377,50 @@ def test_status_shows_only_pod_vms(lab, capsys, monkeypatch):
     assert ["pod1", "win-wifi-1", "not created"] in lines
     assert ["dongle", "pod1", "win-wifi-1 missing"] in lines
     assert ["link", "pod1", "opnsense             https://dev-pod1-fw.example.com"] in lines
+
+
+# The automatic tests of a fresh install (spec 0012)
+
+
+@pytest.fixture
+def fresh(lab, server, settings, write, monkeypatch, tmp_path):
+    monkeypatch.setattr(selftest, "FOLDER", tmp_path / "selftest")
+    monkeypatch.setattr(selftest, "PENDING", tmp_path / "selftest" / "pending")
+    settings["self_test"] = {"after_fresh_install": True}
+    lab.config = write(settings)
+    server["/1.0/instances?recursion=1&all-projects=true"] = []
+    lab.tested = []
+    monkeypatch.setattr(selftest, "run", lambda *_: lab.tested.append(list(lab.clouds)) or 0)
+    return lab
+
+
+def test_a_fresh_install_is_tested_after_everything_else(fresh):
+    assert fresh.run("apply") == 0
+    assert len(fresh.tested) == 1
+    assert fresh.tested[0]  # Remote access was already done
+    assert not selftest.PENDING.exists()
+
+
+def test_a_dry_run_only_announces_the_tests(fresh, capsys):
+    assert fresh.run("apply", "--dry-run") == 0
+    assert not fresh.tested
+    assert "automatic tests would run" in capsys.readouterr().out
+
+
+def test_a_failed_install_is_tested_the_next_time(fresh, server, monkeypatch, capsys):
+    working = tofu.apply
+
+    def fails(*_):
+        raise LabError("no space")
+
+    monkeypatch.setattr(tofu, "apply", fails)
+    assert fresh.run("apply") == EXIT_FAILED
+    assert not fresh.tested
+    assert "Let nobody use a pod" in capsys.readouterr().err
+    monkeypatch.setattr(tofu, "apply", working)
+    server["/1.0/instances?recursion=1&all-projects=true"] = [
+        {"project": "pod1", "name": "opnsense", "status": "Running", "created_at": "1"}
+    ]
+    assert fresh.run("apply") == 0
+    assert fresh.run("apply") == 0
+    assert len(fresh.tested) == 1
