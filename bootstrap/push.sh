@@ -25,7 +25,7 @@ fi
 incus exec "$R$MGMT" -- sh -ec '
   cp /opt/lab/bootstrap/systemd/* /etc/systemd/system/; systemctl daemon-reload
   # Only if labctl apply started it. A reset that this cuts off starts again.
-  systemctl try-restart reset-hook.service
+  systemctl try-restart reset-hook.service || echo "The reset service does not start. Normal if you removed its section: run labctl apply. Otherwise see journalctl -u reset-hook"
   [ '$watchdog' = 0 ] || systemctl enable -q --now usb-watchdog.timer
   echo "USB watchdog: $(systemctl is-active usb-watchdog.timer || true)"' </dev/null
 echo "Done."

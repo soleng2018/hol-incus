@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -10,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from lab import cli, cloudflare, golden, hook, locks
+from lab import cli, cloudflare, golden, hook, labtests, locks, selftest
 from lab.errors import LabError
 from lab.hook import DONE, FAILED, RUNNING, SKIPPED, WAITING, Job, Jobs, Resets, Settings, sign
 
@@ -186,6 +187,11 @@ def test_the_same_message_at_the_same_moment_causes_one_reset(lab):
     assert sorted(codes) == [200] * 7 + [202] and len(lab.ran) == 1
 
 
+def test_other_methods_are_unknown(lab):
+    for method in ("PUT", "PATCH", "DELETE"):
+        assert lab.ask(method, "/resets")[0] == 404
+
+
 def test_unknown_domain_and_delivery(lab):
     for domain in ("nileworkshop-9.com", None, 5):
         assert lab.ask("POST", "/resets", message(domain=domain))[0] == 404
@@ -272,13 +278,47 @@ def test_results(lab, codes, state, reason, tries):
     assert (found["startedAt"] is None) == (state == SKIPPED)
 
 
-def test_the_limit_is_the_next_student_or_20_minutes(lab):
-    lab.ask("POST", "/resets", message(1))
-    lab.ask("POST", "/resets", message(2, resetBy=None))
-    assert lab.jobs.get(delivery(1)).resetBy == "2027-01-04T18:25:00.000Z"
-    job = lab.jobs.get(delivery(2))
-    allowed = datetime.fromisoformat(job.resetBy) - datetime.fromisoformat(job.receivedAt)
-    assert abs(allowed - timedelta(minutes=20)) < timedelta(seconds=2)
+def test_the_limit_is_the_next_student_but_never_over_20_minutes(lab):
+    clock = datetime.now(UTC)
+    soon, tomorrow = (clock + timedelta(minutes=10)).isoformat(), (clock + timedelta(days=1)).isoformat()
+    for number, by in ((1, soon), (2, tomorrow), (3, None)):
+        lab.ask("POST", "/resets", message(number, resetBy=by))
+        lab.wait(number)
+    assert lab.jobs.get(delivery(1)).resetBy == soon
+    for number in (2, 3):
+        allowed = datetime.fromisoformat(lab.jobs.get(delivery(number)).resetBy) - clock
+        assert abs(allowed - timedelta(minutes=20)) < timedelta(seconds=5)
+
+
+def test_a_disk_error_neither_loses_a_message_nor_hides_the_result(lab, monkeypatch):
+    real = lab.jobs.save
+
+    def broken(job):
+        """The file is there, but the disk failed right after."""
+        real(job)
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(lab.jobs, "save", broken)
+    assert lab.ask("POST", "/resets", message())[0] == 500
+    assert lab.ran == []
+    monkeypatch.setattr(lab.jobs, "save", real)
+    assert lab.ask("POST", "/resets", message())[0] == 200
+    assert lab.wait()["state"] == DONE
+
+    lab.gate.clear()
+    lab.ask("POST", "/resets", message(2))
+    lab.wait(2, (RUNNING,))
+
+    def full(_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(lab.jobs, "save", full)
+    lab.gate.set()
+    assert lab.wait(2)["state"] == DONE
+    assert lab.jobs.get(delivery(2)).state == RUNNING  # What the file says
+    monkeypatch.undo()
+    assert lab.ask("POST", "/resets", message(2))[1]["state"] == DONE
+    assert len(lab.ran) == 2
 
 
 def test_pods_do_not_wait_for_each_other_but_one_pod_does(lab):
@@ -325,6 +365,21 @@ def test_unfinished_jobs_go_on_after_a_restart(path, tmp_path):
     assert lab.state(4)["reason"] == "not_ready"
     assert [one for _, one in lab.ran] == [delivery(1), delivery(2)]
     assert (tmp_path / "jobs/damaged.json").exists()
+    lab.stop()
+
+
+@pytest.mark.parametrize(
+    ("started", "state", "reason"), [("2027-01-01T00:01:00.000Z", FAILED, "error"), (None, SKIPPED, "no_time")]
+)
+def test_a_reset_that_was_cut_off_is_never_called_skipped(path, tmp_path, started, state, reason):
+    received = "2027-01-01T00:00:00.000Z"
+    was = RUNNING if started else WAITING
+    Jobs(tmp_path / "jobs").save(Job(delivery(1), "pod1", received, received, was, None, started))
+    lab = Lab(path, tmp_path / "jobs")
+    lab.codes = [hook.EXIT_NO_TIME]
+    lab.resets.resume()
+    found = lab.wait()
+    assert (found["state"], found["reason"]) == (state, reason)
     lab.stop()
 
 
@@ -382,21 +437,26 @@ def test_labctl_reset_says_when_it_starts_and_whether_the_pod_came_back(path, mo
 
 
 @pytest.mark.parametrize(
-    ("section", "running", "dry_run", "calls"),
+    ("section", "running", "enabled", "dry_run", "calls"),
     [
-        (True, False, False, [("enable", "--now")]),
-        (True, True, False, []),
-        (True, False, True, []),
-        (False, True, False, [("disable", "--now")]),
-        (False, False, False, []),
+        (True, False, False, False, [("enable", "--now")]),
+        (True, True, True, False, []),
+        (True, False, True, False, [("enable", "--now")]),
+        (True, False, False, True, []),
+        (False, True, True, False, [("disable", "--now")]),
+        # It stops at once without its section, and systemd starts it again and again.
+        (False, False, True, False, [("disable", "--now")]),
+        (False, False, False, False, []),
     ],
 )
-def test_apply_switches_the_service(settings, monkeypatch, tmp_path, section, running, dry_run, calls):
+def test_apply_switches_the_service(settings, monkeypatch, tmp_path, section, running, enabled, dry_run, calls):
     done = []
 
     def systemctl(*args):
         if args[0] == "is-active":
             return running
+        if args[0] == "is-enabled":
+            return enabled
         done.append(args[:2])
         return True
 
@@ -407,3 +467,162 @@ def test_apply_switches_the_service(settings, monkeypatch, tmp_path, section, ru
         del settings["reset_hook"]
     hook.switch(settings, dry_run)
     assert done == calls
+
+
+def test_systemd_hears_when_the_service_is_ready(monkeypatch, tmp_path):
+    monkeypatch.delenv("NOTIFY_SOCKET", raising=False)
+    hook._tell_systemd()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as system:
+        system.bind(str(tmp_path / "notify"))
+        monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "notify"))
+        hook._tell_systemd()
+        assert system.recv(100) == b"READY=1"
+
+
+@pytest.mark.parametrize("section", [True, False])
+def test_a_service_that_does_not_switch_is_an_error(settings, monkeypatch, tmp_path, section):
+    monkeypatch.setattr(cloudflare, "systemctl", lambda *args: not section and args[0] == "is-active")
+    monkeypatch.setattr(hook, "UNIT_FILE", tmp_path / "unit")
+    (tmp_path / "unit").touch()
+    if not section:
+        del settings["reset_hook"]
+    with pytest.raises(LabError, match="does not start" if section else "does not stop"):
+        hook.switch(settings, dry_run=False)
+
+
+def test_apply_without_the_unit_file_says_what_to_run(settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(cloudflare, "systemctl", lambda *_: False)
+    monkeypatch.setattr(hook, "UNIT_FILE", tmp_path / "unit")
+    with pytest.raises(LabError, match=r"bootstrap/push\.sh"):
+        hook.switch(settings, dry_run=False)
+
+
+# The service as labctl reset-hook starts it
+
+
+@pytest.fixture
+def real(path, monkeypatch, tmp_path):
+    """Everything as on mgmt, except the port, the folder and the reset itself. Lists the resets."""
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(hook, "ADDRESS", free.getsockname())
+    ran = []
+    monkeypatch.setattr(hook, "JOBS", tmp_path / "jobs")
+    monkeypatch.setattr(hook, "run_labctl", lambda _, job, started: started() or ran.append(job.deliveryId) or 0)
+    monkeypatch.delenv("NOTIFY_SOCKET", raising=False)
+    return path, ran
+
+
+def test_start_goes_on_with_waiting_jobs_and_a_second_copy_does_not(real, monkeypatch, tmp_path, capsys):
+    """AC-7. The second copy must fail before it touches a pod."""
+    path, ran = real
+    made, start = [], hook.Service.__init__
+    monkeypatch.setattr(hook.Service, "__init__", lambda self, *args: made.append(self) or start(self, *args))
+    Jobs(tmp_path / "jobs").save(Job(delivery(1), "pod1", hook.now(), hook.now()))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as system:
+        system.bind(str(tmp_path / "notify"))
+        system.settimeout(5)
+        monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "notify"))
+        thread = threading.Thread(target=cli.main, args=(["reset-hook", "-c", str(path)],), daemon=True)
+        thread.start()
+        assert system.recv(100) == b"READY=1"
+    try:
+        end = time.monotonic() + 5
+        while Jobs(tmp_path / "jobs").get(delivery(1)).state != DONE:
+            assert time.monotonic() < end
+            time.sleep(0.01)
+        Jobs(tmp_path / "jobs").save(Job(delivery(2), "pod1", hook.now(), hook.now()))
+        assert cli.main(["reset-hook", "-c", str(path)]) == cli.EXIT_FAILED
+        assert "cannot listen" in capsys.readouterr().err
+        assert ran == [delivery(1)]
+    finally:
+        made[0].shutdown()
+        thread.join(5)
+
+
+def test_no_section_no_service(real, settings, write, capsys):
+    del settings["reset_hook"]
+    assert cli.main(["reset-hook", "-c", str(write(settings))]) == cli.EXIT_FAILED
+    assert "reset_hook section is missing" in capsys.readouterr().err
+
+
+# Senders that do odd things (AC-1)
+
+
+def test_a_signature_is_only_good_for_its_own_address(lab):
+    lab.ask("POST", "/resets", message())
+    stamp = str(int(time.time()))
+    other = sign(SECRET, stamp, b"/health")
+    code, _ = lab.ask("GET", f"/resets/{delivery(1)}", **{"X-HOL-Timestamp": stamp, "X-HOL-Signature": other})
+    assert code == 401
+
+
+@pytest.mark.parametrize("length", ["", "Content-Length: -5\r\n", "Content-Length: ten\r\n", "Content-Length: 1_0\r\n"])
+def test_a_message_without_a_usable_length_is_refused(lab, length):
+    with socket.create_connection(lab.service.server_address, timeout=5) as sender:
+        sender.sendall(f"POST /resets HTTP/1.1\r\nHost: x\r\n{length}\r\n".encode())
+        assert b" 411 " in sender.recv(100)
+
+
+def test_a_sender_that_stops_half_way_holds_up_nobody(lab, monkeypatch):
+    assert hook.Handler.timeout and hook.Handler.timeout <= 30
+    monkeypatch.setattr(hook.Handler, "timeout", 0.3)
+    with socket.create_connection(lab.service.server_address, timeout=5) as sender:
+        sender.sendall(b"POST /resets HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\nhalf")
+        assert lab.ask("GET", "/health")[0] == 200
+        assert sender.recv(100) == b""  # Hung up without an answer
+    assert lab.ran == [] and lab.jobs.all() == []
+
+
+def test_logs_never_hold_the_secret_or_a_signature(lab, monkeypatch, capsys):
+    stamp = str(int(time.time()))
+    lab.ask("POST", "/resets", message())
+    lab.wait()
+    lab.ask("POST", "/resets", message(2), secret="another-signing-secret")  # noqa: S106
+    lab.ask("POST", "/resets", b"{")
+    monkeypatch.setattr(lab.resets, "run", lambda *_: 1 / 0)
+    lab.ask("POST", "/resets", message(3))
+    lab.wait(3)
+    said = "".join(capsys.readouterr())
+    assert delivery(1) in said and "Refused with 401" in said and "ZeroDivisionError" in said
+    assert SECRET not in said and "sha256=" not in said and sign(SECRET, stamp, message())[7:] not in said
+
+
+def test_a_config_that_was_repaired_counts_again(lab, settings, write):
+    lab.path.write_text("lab: [")
+    os.utime(lab.path, ns=(1, 1))
+    assert lab.ask("GET", "/health")[0] == 200
+    settings["reset_hook"]["signing_secret"] = "a-new-signing-secret"  # noqa: S105
+    write(settings)
+    os.utime(lab.path, ns=(2, 2))
+    assert lab.ask("GET", "/health")[0] == 401
+    assert lab.ask("GET", "/health", secret="a-new-signing-secret")[0] == 200  # noqa: S106
+
+
+# D3 of the automatic lab tests, against this service (spec 0012)
+
+
+@pytest.fixture
+def series(lab, settings, monkeypatch):
+    monkeypatch.setattr(hook, "ADDRESS", lab.service.server_address)
+    monkeypatch.setattr(labtests.cloudflare, "enabled", lambda _: False)
+    monkeypatch.setattr(labtests.time, "sleep", lambda _: threading.Event().wait(0.01))
+    return selftest.Series(settings, lab.path)
+
+
+def test_d3_resets_the_first_pod_once(lab, series):
+    assert "reset pod1 once" in labtests.reset_messages(series)
+    assert [pod for pod, _ in lab.ran] == ["pod1"] and series.dirty == set()
+
+
+def test_d3_that_fails_leaves_the_pod_to_the_clean_up(lab, series):
+    lab.codes = [hook.EXIT_NOT_READY, hook.EXIT_NOT_READY]
+    with pytest.raises(selftest.Failed, match="not_ready"):
+        labtests.reset_messages(series)
+    assert series.dirty == {"pod1"}
+
+
+def test_d3_without_the_section_is_not_run(series):
+    del series.config["reset_hook"]
+    with pytest.raises(selftest.NotRun):
+        labtests.reset_messages(series)

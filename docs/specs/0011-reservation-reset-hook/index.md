@@ -48,7 +48,7 @@ See [rationale.md](rationale.md).
 |---|---|---|
 | Verify | Secret | `reset_hook.signing_secret`, the same value as in the reservations app |
 | Match | Pod | `testbed.domain` against `pods[].testbed_domain` |
-| Schedule | Latest finish | `resetBy` in the message. `null` means nobody is booked: then 20 minutes after the message arrived |
+| Schedule | Latest finish | `resetBy` in the message. At most 20 minutes after the message arrived, also if it is later or `null` (nobody is booked) |
 | Repeat check | Seen deliveries | `/var/lib/labctl/reset-jobs/<delivery id>.json`, kept 7 days |
 | Access | Service token allowed in | `reset_hook.access_service_token_id` |
 | Status | State, reason and times | The saved job file |
@@ -102,7 +102,7 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 ### Endpoints
 | Call | Answer |
 | :--- | :--- |
-| `POST /resets` | `202` accepted. `200` the same delivery again, nothing new starts. `404` no pod has this domain. `401` bad signature or time |
+| `POST /resets` | `202` accepted. `200` the same delivery again, nothing new starts. `404` no pod has this domain. `401` bad signature or time. `400` the message is not valid. `411` no length given. `413` over 16 KB. `500` not saved, send it again |
 | `GET /resets/<delivery id>` | `200` with the state. `404` unknown delivery. `401` as above |
 | `GET /health` | `200` and `{"ok":true}`. `401` as above. Changes nothing |
 
@@ -119,7 +119,7 @@ Test vector for the status call, same secret and time: `GET /resets/11111111-111
 4. **Match the pod** by `testbed.domain` against `pods[].testbed_domain`. The app sends calls only for testbeds that an admin switched on, so an unknown domain is a setup mistake and gets `404`.
 5. **Answer at once**, after saving the job to disk. The app gives up after 5 seconds.
 6. **Run** `labctl reset --pod podN --by <resetBy>`. Different pods can run together; the same pod never twice at once.
-7. **`resetBy`** is when the next student is let in (`null`: nobody booked). Without it the limit is 20 minutes after the message arrived, because somebody may book in the meantime (user's decision, 2026-12-31). If under 6 minutes remain when the job gets its turn, do not start: the state becomes `skipped`, reason `no_time`. A dirty pod is better than a reset under a student.
+7. **`resetBy`** is when the next student is let in (`null`: nobody booked). The limit is never later than 20 minutes after the message arrived, because somebody may book in the meantime (user's decision, 2026-12-31). If under 6 minutes remain when the job gets its turn, do not start: the state becomes `skipped`, reason `no_time`. A dirty pod is better than a reset under a student. `skipped` always means that the pod was not touched: a reset that was cut off, for example by a restart of `mgmt`, and has no time left becomes `failed`, reason `error`.
 8. **Retry once** if the pod is not ready (spec 0009, step 5) and at least 6 minutes remain. Then the state is `failed`.
 9. **No alerts from here.** The app reads the state and emails the admin for `failed`, `skipped` and no answer. It must be the app, because this server may be the part that is down. This service only logs.
 10. Saved jobs survive a restart of `mgmt`. Never log a secret, a signature or a token.

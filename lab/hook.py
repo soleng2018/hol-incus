@@ -4,20 +4,20 @@ Cloudflare lets in only the app's service token. This service checks the signatu
 anything from a message. It saves each message as a job, answers at once, and runs `labctl reset` for it.
 """
 
-import contextlib
 import hashlib
 import hmac
 import json
 import os
 import queue
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,7 +35,7 @@ MAX_BODY = 16 * 1024
 MAX_AGE = 300  # Seconds that a message's time may be off, in both directions
 KEEP_SECONDS = 7 * 86400
 TRIES = 2
-NOBODY_BOOKED = timedelta(minutes=20)  # Without a next student. Somebody may book, and be let in after this
+LONGEST = timedelta(minutes=20)  # From the message to a ready pod. Later, somebody who booked since may be let in
 EVENTS = ("booking.ended", "booking.ended_early", "booking.moved")
 
 WAITING, RUNNING, DONE, FAILED, SKIPPED = "waiting", "running", "done", "failed", "skipped"
@@ -192,7 +192,7 @@ def run_labctl(config_path: Path, job: Job, started: Callable[[], None]) -> int:
         stderr=subprocess.STDOUT,
         text=True,
         errors="replace",
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env={name: value for name, value in os.environ.items() if name != "NOTIFY_SOCKET"} | {"PYTHONUNBUFFERED": "1"},
     ) as process:
         for line in process.stdout or ():
             log(f"{job.deliveryId}: {line.rstrip()}")
@@ -208,6 +208,22 @@ class Resets:
         self.jobs, self.run = jobs, run
         self.queues: dict[str, queue.Queue[Job]] = {}
         self.lock = threading.Lock()
+        # Copies of the jobs that are not finished, or whose end could not be saved. Newer than the files.
+        self.live: dict[str, Job] = {}
+
+    def find(self, delivery: str) -> Job | None:
+        return self.live.get(delivery) or self.jobs.get(delivery)
+
+    def _save(self, job: Job) -> None:
+        """A disk error must neither cut off a reset nor hide how it ended."""
+        self.live[job.deliveryId] = replace(job)
+        try:
+            self.jobs.save(job)
+        except OSError as error:
+            log(f"Error: cannot save that {job.deliveryId} is {job.state}: {error.strerror}")
+            return
+        if job.state in FINAL:
+            del self.live[job.deliveryId]
 
     def resume(self) -> None:
         """Goes on where the last process stopped. A reset that was cut off starts again from the beginning."""
@@ -215,11 +231,12 @@ class Resets:
             if job.state not in FINAL:
                 log(f"{job.deliveryId}: {job.pod} was {job.state} when the service stopped, so its reset starts again")
                 job.state = WAITING
-                self.jobs.save(job)
+                self._save(job)
                 self.add(job)
 
     def add(self, job: Job) -> None:
         with self.lock:
+            self.live[job.deliveryId] = replace(job)
             if job.pod not in self.queues:
                 self.queues[job.pod] = queue.Queue()
                 threading.Thread(target=self._work, args=(self.queues[job.pod],), daemon=True).start()
@@ -232,27 +249,29 @@ class Resets:
                 self.reset(job)
             except Exception as error:  # Whatever it is, the next lab must still be reset
                 log(f"Error: {job.deliveryId}: {type(error).__name__}: {error}")
-                with contextlib.suppress(OSError):
-                    self._finish(job, FAILED, ERROR)
+                self._finish(job, FAILED, ERROR)
             finally:
                 waiting.task_done()
 
     def _finish(self, job: Job, state: str, reason: str | None) -> None:
         job.state, job.reason, job.finishedAt = state, reason, now()
-        self.jobs.save(job)
+        self._save(job)
         log(f"{job.deliveryId}: {job.pod} {state}{f' ({reason})' if reason else ''}")
 
     def reset(self, job: Job) -> None:
         def started() -> None:
             job.state, job.startedAt = RUNNING, job.startedAt or now()
-            self.jobs.save(job)
+            self._save(job)
 
         reason = job.reason  # Of a first try, also if the service stopped after it
         while job.attempts < TRIES:
             code = self.run(job, started)
             if code == EXIT_NO_TIME:
-                # Before the first try nothing was touched. After one, the pod is still as that left it.
-                self._finish(job, FAILED if reason else SKIPPED, reason or NO_TIME)
+                # Skipped means that nothing was touched. A try that failed or was cut off may have left the pod off.
+                if reason or job.startedAt:
+                    self._finish(job, FAILED, reason or ERROR)
+                else:
+                    self._finish(job, SKIPPED, NO_TIME)
                 return
             job.attempts += 1
             if code == 0:
@@ -260,7 +279,7 @@ class Resets:
                 return
             reason = NOT_READY if code == EXIT_NOT_READY else ERROR
             job.reason = reason
-            self.jobs.save(job)
+            self._save(job)
         self._finish(job, FAILED, reason or ERROR)
 
 
@@ -336,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
         if not delivery:
             self._answer(200, {"ok": True})
             return
-        job = self.server.jobs.get(delivery[1]) if is_id(delivery[1]) else None
+        job = self.server.resets.find(delivery[1]) if is_id(delivery[1]) else None
         if job:
             self._answer(200, job.answer())
         else:
@@ -374,6 +393,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._refuse(code, "no pod has this domain")
 
+    def _unknown(self) -> None:
+        self._refuse(404, "unknown address")
+
+    do_PUT = do_PATCH = do_DELETE = _unknown
+
 
 class Service(ThreadingHTTPServer):
     daemon_threads = True
@@ -387,19 +411,23 @@ class Service(ThreadingHTTPServer):
 
     def accept(self, message: Message, pods: dict[str, str]) -> tuple[int, Job | None]:
         with self.jobs.lock:
-            if job := self.jobs.get(message.delivery):
+            if job := self.resets.find(message.delivery):
+                if job.state not in FINAL and message.delivery not in self.resets.live:
+                    # Its file was written, but then the disk failed, so the app was told to try again.
+                    self.resets.add(replace(job))
                 return 200, job
             pod = pods.get(message.domain)
             if not pod:
                 return 404, None
             self.jobs.forget_old()
-            by = message.reset_by or (datetime.now(UTC) + NOBODY_BOOKED).isoformat(timespec="seconds")
+            by, latest = message.reset_by, datetime.now(UTC) + LONGEST
+            if not by or datetime.fromisoformat(by) > latest:
+                by = latest.isoformat(timespec="seconds")
             job = Job(message.delivery, pod, by, now())
             self.jobs.save(job)
-            booked = "" if message.reset_by else " (nobody is booked)"
-            log(f"{job.deliveryId}: {pod} will be reset, by {by}{booked}")
+            log(f"{job.deliveryId}: {pod} will be reset, by {by}")
             # A copy to answer with, because the worker changes the job from now on.
-            answer = Job(**asdict(job))
+            answer = replace(job)
             self.resets.add(job)
         return 202, answer
 
@@ -416,7 +444,15 @@ def serve(config_path: Path) -> None:
         jobs.forget_old()
         resets.resume()
         log(f"Listening on {ADDRESS[0]}:{ADDRESS[1]} for {len(settings.pods)} pods")
+        _tell_systemd()
         service.serve_forever()
+
+
+def _tell_systemd() -> None:
+    """`systemctl start` waits for this, so it fails if the service does."""
+    if address := os.environ.get("NOTIFY_SOCKET"):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as system:
+            system.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
 
 
 # What labctl apply calls
@@ -425,8 +461,10 @@ def serve(config_path: Path) -> None:
 def switch(settings: config.Config, dry_run: bool) -> None:
     """Runs the service while the config has the section, and stops it otherwise. push.sh installs the unit."""
     wanted = "reset_hook" in settings
-    running = cloudflare.systemctl("is-active", "--quiet", SERVICE) if wanted or UNIT_FILE.exists() else False
-    if wanted == running:
+    # Enabled counts as on too: without its section the service stops at once, and systemd starts it again and again.
+    checks = ("is-active",) if wanted else ("is-active", "is-enabled")
+    on = (wanted or UNIT_FILE.exists()) and any(cloudflare.systemctl(check, "--quiet", SERVICE) for check in checks)
+    if wanted == on:
         return
     if not dry_run:
         if wanted and not UNIT_FILE.exists():

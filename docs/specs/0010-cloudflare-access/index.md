@@ -94,7 +94,7 @@ See [rationale.md](rationale.md).
     - **`site` or `base_domain` changed:** `apply` first removes all objects of the old one, known from the saved file. If the token may not, it stops and changes nothing.
     - **`enabled: false`:** `apply` removes everything of ours, stops `cloudflared` and deletes its token.
     - **Section deleted while objects still exist:** `apply` stops and says to set `enabled: false` first.
-11. **Reset hook** (spec 0011): `reset_hook.hostname` to the local service, behind its own Access application. Its only policy has the action **Service Auth** and includes only the token `reset_hook.access_service_token_id`. Authentik is not involved. Never use the action Bypass: that would remove the check. Its name is `labctl-<site>-hook`, the host name must be one level below `base_domain`, and `originRequest.access.required` is on here too.
+11. **Reset hook** (spec 0011): `reset_hook.hostname` to the local service, behind its own Access application. Its only policy has the action **Service Auth** and includes only the token `reset_hook.access_service_token_id`. Authentik is not involved. Never use the action Bypass: that would remove the check. Its name is `labctl-<site>-reset-hook`, the host name must be one level below `base_domain`, and `originRequest.access.required` is on here too.
 12. **When it runs.** In `apply`, under the same whole lab lock, after the VMs and after the pods.
     - A pod that failed does not stop this step, and a Cloudflare error undoes nothing on the pods. All problems are reported together at the end.
     - A missing or wrong token, group setting or login provider is found before anything is changed.

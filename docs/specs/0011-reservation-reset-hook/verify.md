@@ -15,6 +15,8 @@
 - [x] Ask for the state before, during and after a reset → `waiting` or `running`, then `done` → AC-10
 - [x] Send `resetBy` 3 minutes ahead → no reset, state `skipped`, reason `no_time` → AC-5
 - [x] Send `resetBy` null while the pod is busy → the saved limit is 20 minutes later. Stop the service, move the saved limit into the past as after a long outage, start it → no reset, state `skipped`, reason `no_time` → AC-5
+- [x] Restart the service in the middle of a reset, with no time left afterwards → state `failed`, not `skipped` → AC-5, AC-7
+- [x] Remove the `reset_hook` section, push, then `labctl apply` → the service is off and stays off → AC-1
 - [x] Stop the pod from becoming ready, then send a message → one retry, then state `failed`, reason `not_ready` → AC-6
 - [x] Restart `mgmt` with a job waiting → the job runs → AC-7
 - [x] Send messages for two pods together → both reset, neither affects the other → AC-8

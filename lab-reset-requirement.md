@@ -43,11 +43,11 @@ The existing call is a good base, but it has five gaps:
 
 ### Never reset under a learner
 - **R8.** Just before sending, the app checks the next booking on that testbed. If a lab is running, or the next learner is let in within 10 minutes, it sends nothing and treats this as a failed reset (reason: no time).
-- **R9.** The request says when the next learner is let in (`resetBy`), or `null` if nothing is booked. The lab server refuses to start with under 6 minutes left. For `null` it counts 20 minutes from the moment it accepted the request.
+- **R9.** The request says when the next learner is let in (`resetBy`), or `null` if nothing is booked. The lab server refuses to start with under 6 minutes left. If `resetBy` is `null`, or more than 20 minutes after it accepted the request, it counts with those 20 minutes instead.
 
 ### Know the result
 - **R10.** After the request is accepted, the app asks for the state about once a minute until it is final: `done`, `failed` or `skipped`.
-- **R11.** If there is no final state 20 minutes after acceptance, or by `resetBy` if that is earlier, the reset counts as failed (reason: no answer).
+- **R11.** If there is no final state 22 minutes after acceptance, or by `resetBy` if that is earlier, the reset counts as failed (reason: no answer). Two failed tries take a little over 20 minutes. If the reset also had to wait before it started, its answer can come later still, and then "no answer" is right.
 - **R12.** A reset that failed, was skipped, got no answer or could not be sent sends one email to the admin: the abort address already set on the Nile Portal Reset page. It names the testbed, the time the lab ended, the reason in plain words, and when the next learner is let in. A successful reset sends nothing.
 - **R13.** If no abort address is saved, the failure is still recorded, and the console says that no email could be sent.
 - **R14.** The admin can see recent lab resets: testbed, lab end time, state, reason and duration. The Recent resets page for the portal is the natural home.
@@ -87,7 +87,7 @@ This contract is fixed. The lab server is built to the same one (spec 0011 in th
 
 | Call | Purpose | Answers |
 |---|---|---|
-| `POST /resets` | Ask for a reset | `202` accepted · `200` this delivery was seen before, nothing new starts · `404` no pod has this domain · `401` bad signature or time |
+| `POST /resets` | Ask for a reset | `202` accepted · `200` this delivery was seen before, nothing new starts · `404` no pod has this domain · `401` bad signature or time · `400` the message is not valid · `411` no `Content-Length` · `413` over 16 KB · `500` not saved |
 | `GET /resets/<delivery id>` | Ask for the state | `200` with the state · `404` unknown delivery · `401` |
 | `GET /health` | Check the connection | `200` and `{"ok":true}` · `401` |
 
@@ -142,7 +142,7 @@ The signed text is `<timestamp>.<raw body>` for `POST`, as today, and `<timestam
 ```
 
 - `state`: `waiting`, `running`, `done`, `failed`, `skipped`. The last three are final. The two times are `null` until they happen.
-- `reason`: `null`, `not_ready` (the pod did not come back), `no_time` (too close to the next learner) or `error`.
+- `reason`: `null`, `not_ready` (the pod did not come back), `no_time` (too close to the next learner) or `error`. `skipped` means that the pod was not touched. After `failed` it may be switched off, so it needs a reset by hand.
 
 **Test values for the signature.** Secret `example-signing-secret`, timestamp `1799085600`:
 

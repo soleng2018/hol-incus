@@ -806,12 +806,14 @@ def reset_messages(series: Series) -> str:
         expect(code in (302, 401, 403), "Cloudflare to refuse a call without the service token", code)
 
     pod.signed_in = pod.on_wifi = ""
+    series.dirty.add(pod.name)
     codes = [call("/resets", body)[0] for _ in range(2)]
     expect(codes == [202, 200], "the message accepted once, and known the second time", codes)
     end = time.monotonic() + 2 * golden.READY_SECONDS
     while (job := call(f"/resets/{name}")[1])["state"] not in hook.FINAL and time.monotonic() < end:
         time.sleep(3)
     expect(job["state"] == hook.DONE, "the pod reset", f"{job['state']} {job['reason'] or ''}")
+    series.dirty.discard(pod.name)
     took = datetime.fromisoformat(job["finishedAt"]) - datetime.fromisoformat(job["startedAt"])
     return f"unsigned and unknown messages refused, the same message twice reset {pod} once, in {took.seconds} s"
 
